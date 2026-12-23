@@ -1,7 +1,8 @@
 WICHTIGE AENDERUNGEN (gelten vor den aelteren Abschnitten unten)
-- Senderliste und Logos kommen ohne eigene Dateien aus dem oeffentlichen
-  MagentaTV-Senderverzeichnis. Eigene Reihenfolge: favorites.json und
-  logos/<Nummer>.png nach /config/magenta_one_private/ legen, dann neu starten.
+- Verwendet wird deine Favoritenliste: favorites.json und logos/<Nummer>.png
+  nach /config/magenta_one_private/ legen, dann neu starten. Fehlende Logos
+  kommen aus dem oeffentlichen MagentaTV-Senderverzeichnis. Die Telekom-
+  Standardliste gilt nur, wenn du sie in den Einstellungen aktivierst.
 - Naechster/Vorheriger schaltet bei Live-TV den Sender, in Apps wird gespult.
 - Eine nicht erreichbare Box erscheint als "aus". Einschalten versucht ADB und
   danach Wake-on-LAN.

@@ -224,3 +224,51 @@ def test_image_cache_downloads_in_parallel():
 def test_identity_rejects_placeholders():
     found = parse_identity("unknown\n0123456789ABCDEF\n__MAC__\n02:00:00:00:00:00\nAA:BB:CC:DD:EE:01\n")
     assert found == {"serial": None, "macs": ["aa:bb:cc:dd:ee:01"]}
+
+
+FAVORITES = ("RTL", "Das Erste", "ZDF")  # deliberately not the standard order
+FAVORITES_LABELS = ["1 - RTL", "2 - Das Erste", "3 - ZDF"]
+
+
+@pytest.fixture
+def favorites(monkeypatch):
+    base = "custom_components.magenta_one_epg."
+
+    def use(names):
+        for module in ("", "favorites.", "media_player."):
+            monkeypatch.setattr(base + module + "WEB_FAVORITES", names)
+
+    use(FAVORITES)
+    return use
+
+
+async def reload(hass, entry):
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def sources(hass):
+    return hass.states.get(PLAYER).attributes.get("source_list")
+
+
+@pytest.mark.parametrize("options", [{}, {"auto_channels": True}])
+async def test_personal_favourites_always_win(hass, favorites, entry):
+    assert sources(hass) == FAVORITES_LABELS
+    await parts(hass, entry)["bundesliga"].async_refresh()  # directory is loaded here
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sources(hass) == FAVORITES_LABELS
+
+
+@pytest.mark.parametrize("options", [{}])
+async def test_missing_file_keeps_last_favourites(hass, favorites, entry):
+    favorites(())
+    await reload(hass, entry)
+    assert sources(hass) == FAVORITES_LABELS
+    assert hass.states.get(PLAYER).attributes["favoriten_quelle"] == "Gespeicherte Favoriten"
+
+
+@pytest.mark.parametrize("options", [{}])
+async def test_standard_list_is_never_used_silently(hass, entry):
+    assert not sources(hass)
+    # Logos from the directory still work.
+    assert hass.data["media_player"].get_entity(PLAYER).station_logo("ZDF").endswith("/2.png")

@@ -33,6 +33,7 @@ def option(entry,key,default):
 CONF_STANDBY_POLL = "standby_seconds"
 DEFAULT_STANDBY_POLL = 30
 CONF_FAVORITES_PATH = "favorites_path"
+CONF_AUTO_CHANNELS = "auto_channels"
 
 def reachable(data,live):
     """Off counts as available, so that the receiver can be turned on."""

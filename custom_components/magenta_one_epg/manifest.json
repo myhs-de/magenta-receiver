@@ -23,7 +23,7 @@
   "requirements": [
     "adb-shell>=0.4.4"
   ],
-  "version": "0.7.0",
+  "version": "0.7.1",
   "zeroconf": [
     "_adb._tcp.local."
   ]

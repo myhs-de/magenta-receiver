@@ -188,9 +188,14 @@ def box():
 
 
 @pytest.fixture
-async def entry(hass, box):
+def options():
+    return {"auto_channels": True}
+
+
+@pytest.fixture
+async def entry(hass, box, options):
     entry = MockConfigEntry(domain=DOMAIN, title="Test", data={
-        "name": "Test", "host": "192.168.1.50", "port": 5555, "primary": True})
+        "name": "Test", "host": "192.168.1.50", "port": 5555, "primary": True}, options=options)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)

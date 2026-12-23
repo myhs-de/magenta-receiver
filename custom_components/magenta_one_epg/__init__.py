@@ -20,14 +20,14 @@ from .series_artwork import SeriesArtwork
 from .tvmovie_artwork import TVMovieArtwork
 from .programme_cache import ProgrammeImageCache, SharedEPG, active_programme
 from .favorite_sync import read_favorites
-from .favorites import automatic_favorites, initial_favorites
-from .web_favorites import HAS_LOGOS, LOGO_DIR
+from .favorites import automatic_favorites, copied_favorites, initial_favorites
+from .web_favorites import HAS_LOGOS, LOGO_DIR, WEB_FAVORITES
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers import entity_registry as er
 from .const import (DOMAIN, CONF_ADB, CONF_CONTROL, CONF_HOST, CONF_PORT, instance_name, option,
     CONF_POLL, CONF_EPG_POLL, CONF_APP_POLL, CONF_ARTWORK, CONF_FAVORITES_FILE,
     DEFAULT_POLL, DEFAULT_EPG_POLL, DEFAULT_APP_POLL, CONF_STANDBY_POLL, DEFAULT_STANDBY_POLL, CONF_FAVORITES_PATH,
-    CONF_KEY_ID, CONF_SERIAL, CONF_MACS)
+    CONF_KEY_ID, CONF_SERIAL, CONF_MACS, CONF_AUTO_CHANNELS)
 from .direct_adb import (DirectADB, control_command, STATUS_COMMAND, parse_status, is_unreachable, default_key_id)
 from .apps import APP_QUERY, MAGENTA_PACKAGE, KNOWN, SYSTEM_PREFIXES, parse_apps, launch_command
 from .play_catalog import PlayCatalog, catalog_options, fallback_logo
@@ -149,20 +149,31 @@ async def async_setup_entry(hass,entry):
     base_favorites=initial_favorites(saved,seed_id)
     favorites.async_set_updated_data(base_favorites)
     directory_store=Store(hass,1,f"{DOMAIN}.channel_directory")
-    if not base_favorites["channels"]:
+    # The numbers typed on the receiver follow the personal favourites. The
+    # provider's standard order would tune wrong channels, so it is opt-in.
+    use_directory=option(entry,CONF_AUTO_CHANNELS,False)
+    copy_store=Store(hass,1,f"{DOMAIN}.private_channels")
+    copy=await copy_store.async_load() or {}
+    if WEB_FAVORITES:
+        rows=initial_favorites(None,None)["channels"]
+        if rows!=copy.get("channels"):await copy_store.async_save({"channels":rows})
+    elif not base_favorites["channels"] and not use_directory and copy.get("channels"):
+        base_favorites=copied_favorites(copy["channels"])
+        favorites.async_set_updated_data(base_favorites)
+    if use_directory and not base_favorites["channels"]:
         known=await directory_store.async_load()
         if isinstance(known,dict) and known.get("channels"):
             base_favorites=automatic_favorites(known["channels"])
             favorites.async_set_updated_data(base_favorites)
     async def load_directory():
-        """Fill an empty list; own files and saved lists always win."""
+        """Load logos and, only if chosen, the standard channel list."""
         nonlocal base_favorites
         try:rows=directory_channels(await shared.directory(hass,datetime.now(timezone.utc)))
         except Exception as exc:
             _LOGGER.debug("MagentaTV-Senderverzeichnis nicht verfügbar: %s",type(exc).__name__)
             return
         automatic=base_favorites["quelle"] in (None,"MagentaTV-Senderverzeichnis")
-        if not rows or not automatic or rows==base_favorites["channels"]:return
+        if not use_directory or not rows or not automatic or rows==base_favorites["channels"]:return
         replace=favorites.data is base_favorites or not (favorites.data or {}).get("channels")
         base_favorites=automatic_favorites(rows)
         if replace:favorites.async_set_updated_data(base_favorites)
@@ -764,10 +775,12 @@ async def async_setup_entry(hass,entry):
             "connection":bool(state.get("fault")) if direct else bool(state.get("fehler")) and state.get("playback")!="off",
             "unreachable":bool(direct and not state.get("connected") and not state.get("fault")),
             "epg":bool(state.get("sender") and current.get("sender")==state.get("sender") and current.get("status")=="fehler"),
+            "no_channels":not (favorites.data or {}).get("channels"),
+            "channels_copy":(favorites.data or {}).get("quelle")=="Gespeicherte Favoriten",
             "favorites":bool((favorites.data or {}).get("status")=="Dateisynchronisierung fehlgeschlagen"),
         }
         for key,fault in faults.items():
-            result=health.update(key,fault,delay=timedelta(hours=24) if key=="unreachable" else None)
+            result=health.update(key,fault,delay={"unreachable":timedelta(hours=24),"no_channels":timedelta(seconds=20),"channels_copy":timedelta(seconds=20)}.get(key))
             if result is None or issued.get(key)==result:continue
             issued[key]=result
             issue_id=entry.entry_id+"_"+key

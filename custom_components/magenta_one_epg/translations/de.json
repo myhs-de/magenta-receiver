@@ -40,7 +40,8 @@
           "extra_artwork": "TVmaze-Serienbilder als Ersatz zulassen",
           "favorites_file": "Lokale Favoritendatei automatisch übernehmen",
           "standby_seconds": "Statusintervall im Standby (Sekunden)",
-          "favorites_path": "Favoritendatei (Dateiname in /config)"
+          "favorites_path": "Favoritendatei (Dateiname in /config)",
+          "auto_channels": "Telekom-Standardliste verwenden, wenn keine Favoriten vorhanden sind"
         }
       }
     },
@@ -69,6 +70,14 @@
     "unreachable": {
       "title": "MagentaTV: Box seit einem Tag nicht erreichbar",
       "description": "{name}: Die Box war seit 24 Stunden nicht über das Netzwerk erreichbar. Falls sie eingeschaltet ist, prüfe die IP-Adresse in den Einstellungen der Integration. Ist sie absichtlich aus, kannst du den Hinweis ignorieren."
+    },
+    "no_channels": {
+      "title": "MagentaTV: Favoritenliste fehlt",
+      "description": "{name}: Es ist keine Senderliste vorhanden. Lege deine Favoriten als /config/magenta_one_private/favorites.json ab und starte Home Assistant neu. Nur wenn deine Box die Telekom-Standardreihenfolge nutzt, aktiviere stattdessen die Standardliste in den Einstellungen der Integration."
+    },
+    "channels_copy": {
+      "title": "MagentaTV: Favoritendatei nicht gefunden",
+      "description": "{name}: /config/magenta_one_private/favorites.json fehlt oder ist ungültig. Deine zuletzt geladenen Favoriten werden weiter verwendet. Lege die Datei wieder ab und starte Home Assistant neu."
     }
   },
   "services": {

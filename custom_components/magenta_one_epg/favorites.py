@@ -21,7 +21,12 @@ def initial_favorites(saved, adb_id):
             "erfasst":len(channels),"erwartet":len(channels),
             "stamp":None,"quelle":"MagentaTV-Websenderliste (08.12.2026)"}
 
+def copied_favorites(rows):
+    """Last known personal list, if its file has gone missing."""
+    return {"channels":rows,"status":"verfügbar (gespeicherte Kopie)","vollstaendig":True,
+            "erfasst":len(rows),"erwartet":len(rows),"stamp":None,"quelle":"Gespeicherte Favoriten"}
+
 def automatic_favorites(rows):
-    """Fallback without own files: the provider's public channel numbering."""
+    """Only on request: the provider's public numbering, not the favourites order."""
     return {"channels":rows,"status":"verfügbar (automatisch)","vollstaendig":True,
             "erfasst":len(rows),"erwartet":len(rows),"stamp":None,"quelle":"MagentaTV-Senderverzeichnis"}

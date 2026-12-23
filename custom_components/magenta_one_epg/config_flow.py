@@ -105,7 +105,7 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
     async def async_step_init(self,user_input=None):
         from .const import (option,CONF_POLL,CONF_EPG_POLL,CONF_APP_POLL,CONF_ARTWORK,
                             CONF_FAVORITES_FILE,DEFAULT_POLL,DEFAULT_EPG_POLL,DEFAULT_APP_POLL,
-                            CONF_STANDBY_POLL,DEFAULT_STANDBY_POLL,CONF_FAVORITES_PATH)
+                            CONF_STANDBY_POLL,DEFAULT_STANDBY_POLL,CONF_FAVORITES_PATH,CONF_AUTO_CHANNELS)
         entry=self.config_entry
         errors={}
         direct=CONF_HOST in entry.data
@@ -117,6 +117,7 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
             vol.Required(CONF_APP_POLL,default=option(entry,CONF_APP_POLL,DEFAULT_APP_POLL)):vol.All(vol.Coerce(int),vol.Range(min=5,max=120)),
             vol.Required(CONF_ARTWORK,default=option(entry,CONF_ARTWORK,True)):bool,
             vol.Required(CONF_FAVORITES_FILE,default=option(entry,CONF_FAVORITES_FILE,False)):bool,
+            vol.Required(CONF_AUTO_CHANNELS,default=option(entry,CONF_AUTO_CHANNELS,False)):bool,
         }
         if direct:
             fields[vol.Required(CONF_HOST,default=option(entry,CONF_HOST,entry.data[CONF_HOST]))]=str

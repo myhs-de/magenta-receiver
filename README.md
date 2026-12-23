@@ -13,14 +13,15 @@ The Telekom "T" is a trademark of Deutsche Telekom AG and only identifies the su
 Details and receiver setup: see INSTALLATION.txt (German).
 
 ## Channel list and station logos
-Without any files, the channel list and logos come from MagentaTV's public channel
-directory. Its numbering may differ from the favourites on your receiver. For your own
-order, put these files in `/config/magenta_one_private/` and restart Home Assistant:
+The channel numbers must match the favourites on your receiver, so the integration
+only uses your own list. Put these files in `/config/magenta_one_private/` and restart Home Assistant:
 
 - `favorites.json`: same format as `magenta_one_favorites.example.json`, numbered from 1 without gaps
 - `logos/<number>.png`: one logo per channel number
 
-Updates never touch this folder.
+Updates never touch this folder. If `favorites.json` goes missing, the last loaded
+favourites remain in use. Missing logos come from MagentaTV's public channel directory.
+The provider's standard channel list is only used if you enable it in the options.
 
 ## Artwork
 MagentaTV EPG, XMLTV DE-Magenta and EPGShare when available;
@@ -94,3 +95,6 @@ Channel list, station logos and the MagentaTV wordmark are no longer part of the
 - Descriptions for both actions; automatic tests.
 
 **Changed attributes:** these diagnostic attributes moved from the media player to the downloadable diagnostics: `apps_ohne_logo`, `apps_ohne_namen`, `app_logo_quellen`, `app_logo_katalog`, `app_logos_lokal`, `app_katalog_geprueft`, `favoriten_erfasst`, `favoriten_erwartet`, `favoriten_diagnose`, `epg_bild_felder`, `epg_bild_tvmovie_status`, `app_metadaten_status`.
+
+## 0.7.1
+Personal favourites are always used. The provider's standard channel list is now opt-in, because its numbers do not match the favourites on the receiver. The last loaded favourites are kept if the file goes missing.
