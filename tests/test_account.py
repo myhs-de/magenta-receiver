@@ -7,7 +7,8 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.magenta_one_epg.account import AccountError, TelekomAccount, _trusted, get_account, readings
+from custom_components.magenta_one_epg.account import (
+    AccountError, TelekomAccount, _trusted, describe, get_account, parse_fields, parse_items, readings)
 
 from .conftest import CHANNELS, DOMAIN
 from .test_magenta import FAVORITES_LABELS, PLAYER, favorites, parts, reload, sources  # noqa: F401
@@ -234,6 +235,41 @@ def test_order_comes_only_from_the_account(found, personal, mode):
     assert not unknown
 
 
+def lists(items, personal=()):
+    return {"favorites": parse_items(items), "fields": parse_fields(items), "personal": list(personal)}
+
+
+def entry_of(name, **fields):
+    return {"id": "http://x/UserListItem/77", "aboutId": station(name), **fields}
+
+
+def orders(data):
+    return {mode: [row["name"] for row in rows] for mode, rows, _ in readings(data, DIRECTORY)}
+
+
+def test_repeated_positions_and_other_fields():
+    names = ["NITRO", "ZDF", "RTL", "Das Erste"]
+    repeated = lists([entry_of(name, index=index) for name, index in zip(names, (9, 5, 1, 1), strict=True)])
+    assert next(iter(orders(repeated).values())) == ["RTL", "Das Erste", "ZDF", "NITRO"]
+    custom = lists([entry_of(name, index=0, **{"dt$data": {"sort": str(value)}})
+                    for name, value in zip(names, (40, 30, 10, 20), strict=True)])
+    assert orders(custom)["field:dt$data.sort"] == ["RTL", "Das Erste", "ZDF", "NITRO"]
+
+
+def test_personal_list_may_miss_favourites():
+    items = [entry_of(name) for name in ("NITRO", "ZDF", "RTL", "Das Erste")]
+    data = lists(items, [(4, "9003"), (7, "9001"), (9, "9002")])
+    assert orders(data)["personal_order"] == ["RTL", "Das Erste", "ZDF", "NITRO"]
+
+
+def test_structure_reveals_no_personal_data():
+    items = [entry_of("ZDF", index=3, title="Geheim", updated=1785311774000)]
+    text = describe("favorites", [{}], items, parse_items(items))
+    assert "index[1x, 1 versch., 3–3]" in text
+    assert "updated[1x, 1 versch.]" in text
+    assert not any(secret in text for secret in ("Geheim", "1785311774000", "9002", "77"))
+
+
 def test_clear_position_needs_no_choice():
     data = {"favorites": [(2, "9002"), (0, "9003"), (1, "9001")], "personal": []}
     found = [mode for mode, _, _ in readings(data, DIRECTORY)]
@@ -303,8 +339,8 @@ async def test_user_chooses_order_without_own_list(hass, entry, telekom):
     telekom.names = ["ZDF", "RTL", "Das Erste"]  # delivered in reverse
     result = await connect(hass, entry, telekom)
     choices = {row["value"]: row["label"] for row in options_of(result)}
-    assert choices["listed"] == "2 = RTL, 3 = ZDF"
-    assert choices["standard_order"] == "2 = ZDF, 3 = RTL"
+    assert choices["listed"] == "1 = Das Erste, 2 = RTL, 3 = ZDF"
+    assert choices["standard_order"] == "1 = Das Erste, 2 = ZDF, 3 = RTL"
     assert next(iter(choices)) == "listed"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"order": "standard_order"})
     await hass.async_block_till_done(wait_background_tasks=True)

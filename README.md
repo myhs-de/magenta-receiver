@@ -111,3 +111,6 @@ The order of the account favourites is detected by comparison with your known ch
 
 ## 0.8.2
 If the account does not state a clear channel order, you choose the one that matches your TV from the possible orders. The account is read independently of any earlier channel list. The list is cached in Home Assistant: restarts and channel changes never contact Telekom, only the daily synchronisation and the button do.
+
+## 0.8.3
+More possible orders for the account favourites: repeated positions, the personal channel list with gaps and any other numeric field of the entries. The sign-in dialog and the diagnostics show the structure of the reply (no channels or account data).

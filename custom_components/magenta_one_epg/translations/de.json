@@ -58,7 +58,7 @@
       },
       "account_confirm": {
         "title": "Favoriten übernehmen?",
-        "description": "Im Telekom-Konto gefunden: **{total} Sender**, nicht zugeordnet: {unknown}.\n\nPrüfe jetzt die Reihenfolge: Tippe auf der Fernbedienung zwei oder drei der genannten Nummern und wähle die Zeile, die zu deinem Fernseher passt. Wird keine Auswahl angezeigt, ist die Reihenfolge eindeutig: {first} …\n\nPasst keine Zeile, schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen.",
+        "description": "Im Telekom-Konto gefunden: **{total} Sender**, nicht zugeordnet: {unknown}.\n\nPrüfe jetzt die Reihenfolge: Tippe auf der Fernbedienung zwei oder drei der genannten Nummern und wähle die Zeile, die zu deinem Fernseher passt. Wird keine Auswahl angezeigt, ist die Reihenfolge eindeutig: {first} …\n\nPasst keine Zeile, schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen.\n\nPasst keine Zeile, kopiere für die Fehlersuche diese Angaben zum Aufbau (ohne Sender und Kontodaten):\n`{shape}`",
         "data": {
           "order": "Welche Reihenfolge stimmt mit deinem Fernseher überein?"
         }

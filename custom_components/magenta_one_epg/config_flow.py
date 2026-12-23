@@ -182,7 +182,7 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
                 options=[SelectOptionDict(value=row[0],label=label) for row,label in zip(self._readings,labels,strict=True)],
                 mode=SelectSelectorMode.LIST))}) if len(choices)>1 else vol.Schema({})
             return self.async_show_form(step_id="account_confirm",data_schema=schema,description_placeholders={
-                "total":str(len(rows)),"unknown":str(unknown),
+                "total":str(len(rows)),"unknown":str(unknown),"shape":self._client.shape,
                 "first":", ".join(f"{row['number']} = {row['name']}" for row in rows[:8])})
         mode=user_input.get("order",self._readings[0][0])
         await (await get_account(self.hass)).connect(self._client,mode,choices[mode][0])

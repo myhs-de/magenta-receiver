@@ -221,6 +221,8 @@ class TelekomAccount:
                 except AccountError as exc:
                     notes.append(exc.detail)
             result[key] = parse_items(raw)
+            if key == "favorites":
+                result["fields"] = parse_fields(raw)
             notes.append(describe(key, lists, raw, result[key]))
         self.shape = "; ".join(notes)
         _LOGGER.debug("MagentaTV-Listen: %s", self.shape)
@@ -261,12 +263,52 @@ def parse_items(raw):
     return [(index, station) for station, index in items.items()]
 
 
+def _flat(item, prefix="", depth=0):
+    for name, value in item.items():
+        if isinstance(value, dict) and depth < 2:
+            yield from _flat(value, f"{prefix}{name}.", depth + 1)
+        else:
+            yield prefix + str(name), value
+
+
+def _sortable(name, value):
+    """Numbers, and the numeric end of object IDs (the order of creation)."""
+    if isinstance(value, bool) or name == "aboutId":
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"-?\d{1,18}", value.strip()):
+        return int(value)
+    return int(numeric_id(value)) if name == "id" and numeric_id(value) else None
+
+
+def parse_fields(raw):
+    """Every numeric field that could express an order: {field: {station: value}}."""
+    fields = {}
+    for item in raw:
+        station = numeric_id(item.get("aboutId"))
+        for name, value in _flat(item) if station else ():
+            value = _sortable(name, value)
+            if value is not None:
+                fields.setdefault(name, {}).setdefault(station, value)
+    return fields
+
+
 def describe(key, lists, raw, items):
     """Structure only, to understand a failure: no channels, IDs or account data."""
-    indexes = [index for index, _ in items if index is not None]
-    fields = ",".join(sorted({str(name)[:30] for item in raw[:5] for name in item})[:12])
-    return (f"{key}: {len(lists)} Liste(n), {len(raw)} Einträge, {len(items)} Sender, "
-            f"{len(indexes)} mit Position, {len(set(indexes))} verschieden, Felder {fields or '–'}")
+    names = sorted({name[:40] for item in raw for name, _ in _flat(item)})
+    numeric = parse_fields(raw)
+    parts = []
+    for name in names[:25]:
+        values = numeric.get(name)
+        if not values:
+            parts.append(name)
+            continue
+        text = f"{name}[{len(values)}x, {len(set(values.values()))} versch."
+        low, high = min(values.values()), max(values.values())
+        # Small numbers are positions; IDs and times stay out of the text.
+        parts.append(text + (f", {low}–{high}]" if -10 <= low and high < 100000 and not name.lower().endswith("id") else "]"))
+    return f"{key}: {len(lists)} Liste(n), {len(raw)} Einträge, {len(items)} Sender, Felder {', '.join(parts) or '–'}"
 
 
 def _by_index(items, offset=None):
@@ -291,6 +333,30 @@ def _order_from(favorites, order):
     return _ranked(sorted(stations, key=order.get))
 
 
+def _by_field(data, name):
+    """Sort by a numeric field; equal values keep the delivered order."""
+    values = data.get("fields", {}).get(name, {})
+    stations = [station for _, station in data["favorites"]]
+    if not stations or any(station not in values for station in stations):
+        return None
+    if len(set(values.values())) * 2 < len(stations):
+        return None  # Mostly the same value: this is not a position.
+    return _ranked(sorted(stations, key=values.get))
+
+
+def _personal_first(data):
+    """Order of the personal list; favourites missing there follow at the end."""
+    order = {station: place for place, (_, station) in enumerate(data["personal"])}
+    index = {station: value for value, station in data["personal"]}
+    if None not in index.values() and len(set(index.values())) * 2 >= len(index):
+        order = index
+    stations = [station for _, station in data["favorites"]]
+    known = [station for station in stations if station in order]
+    if not known or len(known) * 2 < len(stations):
+        return None
+    return _ranked(sorted(known, key=order.get) + [station for station in stations if station not in order])
+
+
 def _personal(data):
     numbered = _by_index(data["personal"], 0)
     return {station: number for number, station in numbered or []}
@@ -309,10 +375,12 @@ NUMBERING = {
     "position": lambda data, stations: _by_index(data["favorites"]),
     "index": lambda data, stations: _by_index(data["favorites"], 0),
     "index+1": lambda data, stations: _by_index(data["favorites"], 1),
-    "personal_order": lambda data, stations: _order_from(data["favorites"], _personal(data)),
+    "position_repeated": lambda data, stations: _by_field(data, "index"),
+    "personal_order": lambda data, stations: _personal_first(data),
     "personal_number": lambda data, stations: _with_personal_number(data, 0),
     "personal_number+1": lambda data, stations: _with_personal_number(data, 1),
     "listed": lambda data, stations: _ranked(station for _, station in data["favorites"]),
+    "listed_reversed": lambda data, stations: _ranked(station for _, station in reversed(data["favorites"])),
     "standard_order": lambda data, stations: _order_from(data["favorites"], {
         key: channel["number"] for key, channel in stations.items() if type(channel.get("number")) is int}),
     "personal_list": lambda data, stations: _by_index(data["personal"], 0),
@@ -334,7 +402,10 @@ def _stations(directory):
 def build_channels(data, directory, mode):
     """Turn account entries into channel rows; returns (rows, unknown count)."""
     stations = _stations(directory)
-    numbered = NUMBERING[mode](data, stations) if mode in NUMBERING else None
+    if mode.startswith("field:"):
+        numbered = _by_field(data, mode.removeprefix("field:"))
+    else:
+        numbered = NUMBERING[mode](data, stations) if mode in NUMBERING else None
     if not numbered or min(number for number, _ in numbered) < 1:
         return [], 0  # There is no channel 0, so this reading is wrong.
     rows, unknown = [], 0
@@ -355,7 +426,10 @@ def readings(data, directory):
     """
     found, seen = [], set()
     clear = _by_index(data["favorites"]) is not None
-    for mode in NUMBERING:
+    modes = list(NUMBERING)
+    at = modes.index("listed")
+    modes[at:at] = ["field:" + name for name in sorted(data.get("fields", {}))]
+    for mode in modes:
         if clear and mode not in ("position", "index", "index+1"):
             continue  # The account states the position: nothing to guess.
         if mode.startswith("personal_list") and data["favorites"]:
@@ -365,10 +439,10 @@ def readings(data, directory):
         if rows and key not in seen:
             seen.add(key)
             found.append((mode, rows, unknown))
-    return found
+    return found[:12]
 
 
-def examples(found, count=8):
+def examples(found, count=12):
     """Short labels made of the numbers on which the lists differ."""
     lists = [{row["number"]: row["name"] for row in rows} for _, rows, _ in found]
     numbers = sorted(set().union(*lists))
@@ -414,11 +488,15 @@ class AccountFavorites:
         return TelekomAccount(async_get_clientsession(self.hass), self.state.get("device_id"),
                               self.state.get("refresh_token"), keep)
 
+    @property
+    def shape(self):
+        return self.state.get("shape")
+
     async def connect(self, client, mode, rows):
         async with self.lock:
             now = datetime.now(UTC).isoformat()
             self.state = {"device_id": client.device_id, "refresh_token": client.refresh_token,
-                          "mode": mode, "channels": rows, "updated": now, "checked": now}
+                          "mode": mode, "shape": client.shape, "channels": rows, "updated": now, "checked": now}
             await self.store.async_save(self.state)
         self._issue(None)
 
