@@ -105,3 +105,6 @@ Optional: load the favourites from your own Telekom account. Open the integratio
 - No password is stored, only an access key in Home Assistant's `.storage` folder (included in backups). Disconnecting deletes it.
 - Only the favourites are read; nothing in the account is changed. A device named "Home Assistant" may appear there and count towards the device limit.
 - The interface is unofficial and undocumented. It can stop working at any time and may not be covered by Telekom's terms. The protocol was understood with the help of the open-source project [pvr.magenta](https://github.com/nirvana-7777/pvr.magenta); no code was copied.
+
+## 0.8.1
+The order of the account favourites is detected by comparison with your known channel list, because the stored position can be missing, repeated or kept in the personal channel list. Failures now describe the structure of the reply (no channels or account data).

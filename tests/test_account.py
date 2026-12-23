@@ -7,7 +7,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.magenta_one_epg.account import AccountError, TelekomAccount, _trusted, best_mode, get_account
+from custom_components.magenta_one_epg.account import AccountError, TelekomAccount, _trusted, best_mode, build_channels, get_account
 
 from .conftest import CHANNELS, DOMAIN
 from .test_magenta import FAVORITES_LABELS, PLAYER, favorites, parts, reload, sources  # noqa: F401
@@ -41,9 +41,14 @@ class Telekom:
         self.revoked = False
         self.token = 0
         self.names = ["RTL", "Das Erste", "ZDF"]
-        self.first_index = 0
+        self.personal = []
+        self.index = int
+        self.separate = False
         self.failure = None
         self.log = []
+
+    def items(self, names):
+        return [{"aboutId": station(name), "index": self.index(i)} for i, name in enumerate(names)]
 
     def post(self, url, **kwargs):
         return self.request("POST", url, **kwargs)
@@ -85,10 +90,13 @@ class Telekom:
         if url == PROFILE + "/data/UserList":
             expected = base64.b64encode(b"http://access.auth.theplatform.com/data/Account/1:persona").decode()
             assert headers["Authorization"] == "Basic " + expected
-            items = [{"aboutId": station(name), "index": i} for i, name in enumerate(self.names, self.first_index)]
+            items = [] if self.separate else self.items(self.names)
             return Reply(200, {"entries": [
-                {"title": "LiveTvPersonalChannelList", "items": []},
-                {"title": "LiveTvFavoriteChannelList", "items": items[::-1]}]})
+                {"title": "LiveTvPersonalChannelList", "id": "http://x/UserList/2",
+                 "items": [{"aboutId": station(name), "index": i} for i, name in enumerate(self.personal)]},
+                {"title": "LiveTvFavoriteChannelList", "id": "http://x/UserList/1", "items": items[::-1]}]})
+        if url == PROFILE + "/data/UserListItem":
+            return Reply(200, {"entries": self.items(self.names) if params["byUserListId"] == "1" else []})
         raise AssertionError(url)
 
 
@@ -209,11 +217,54 @@ async def test_settings_still_available(hass, entry, telekom):
     assert result["step_id"] == "settings"
 
 
-def test_index_meaning_is_taken_from_known_list():
-    directory = [{"id": str(n), "station": str(9000 + n), "name": name} for n, name in CHANNELS.items()]
-    current = [{"number": 2, "name": "ZDF"}, {"number": 5, "name": "RTL"}]
-    assert best_mode([(2, "9002"), (5, "9003")], directory, current) == "index"
-    assert best_mode([(1, "9002"), (4, "9003")], directory, current) == "index+1"
+DIRECTORY = [{"id": str(n), "station": str(9000 + n), "name": name, "number": n} for n, name in CHANNELS.items()]
+KNOWN = [{"number": 1, "name": "RTL"}, {"number": 2, "name": "Das Erste"}, {"number": 3, "name": "ZDF"}]
+
+
+@pytest.mark.parametrize(("found", "personal", "mode"), [
+    ([(0, "9003"), (1, "9001"), (2, "9002")], [], "position"),
+    ([(None, "9003"), (None, "9001"), (None, "9002")], [], "listed"),  # no index at all
+    ([(0, "9001"), (0, "9002"), (0, "9003")], [(10, "9003"), (20, "9001"), (30, "9002"), (40, "9012")], "personal_order"),
+    ([(0, "9001"), (0, "9002"), (0, "9003")], [(0, "9003"), (1, "9001"), (2, "9002"), (3, "9012")], "personal_order"),
+    ([], [(1, "9003"), (2, "9001"), (3, "9002"), (4, "9012")], "personal_list"),
+])
+def test_order_is_taken_from_known_list(found, personal, mode):
+    data = {"favorites": found, "personal": personal}
+    assert best_mode(data, DIRECTORY, KNOWN) == mode
+    rows, unknown = build_channels(data, DIRECTORY, mode)
+    assert [row["name"] for row in rows][:3] == ["RTL", "Das Erste", "ZDF"]
+    assert not unknown
+
+
+def test_gaps_in_numbers_are_kept():
+    data = {"favorites": [(2, "9002"), (5, "9003")], "personal": []}
+    assert best_mode(data, DIRECTORY, [{"number": 2, "name": "ZDF"}, {"number": 5, "name": "RTL"}]) == "index"
+    assert best_mode(data, DIRECTORY, [{"number": 3, "name": "ZDF"}, {"number": 6, "name": "RTL"}]) == "index+1"
+
+
+async def test_repeated_index_uses_personal_list(hass, favorites, entry, telekom):  # noqa: F811
+    telekom.index = lambda i: 0
+    telekom.personal = ["NITRO", "RTL", "Das Erste", "ZDF"]
+    telekom.names = ["ZDF", "RTL", "Das Erste"]
+    result = await connect(hass, entry, telekom)
+    values = result["description_placeholders"]
+    assert (values["same"], values["total"], values["order"]) == ("3", "3", "personal_order")
+
+
+async def test_separate_items_and_text_index(hass, favorites, entry, telekom):  # noqa: F811
+    telekom.separate = True
+    telekom.index = str
+    result = await connect(hass, entry, telekom)
+    assert result["description_placeholders"]["same"] == "3"
+
+
+async def test_empty_lists_explain_structure(hass, favorites, entry, telekom):  # noqa: F811
+    telekom.names = []
+    result = await step(hass, entry, "account_login")
+    telekom.confirmed = True
+    result = await submit(hass, result)
+    assert result["reason"] == "account_failed"
+    assert "favorites: 1 Liste(n), 0 Einträge" in result["description_placeholders"]["error"]
 
 
 async def test_credentials_only_go_to_known_domains():

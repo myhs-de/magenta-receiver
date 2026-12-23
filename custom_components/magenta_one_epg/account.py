@@ -27,6 +27,7 @@ UTC = timezone.utc
 LOGIN_PAGE = "https://www.telekom.de/tv-login"
 SIGNAL_FAVORITES = DOMAIN + "_account_favorites"
 FAVORITES_TITLE = "LiveTvFavoriteChannelList"
+PERSONAL_TITLE = "LiveTvPersonalChannelList"
 
 BOOTSTRAP = "https://prod.dcm.telekom-dienste.de/v1/settings/atv-androidtv/bootstrap"
 APP = {"model": "DT:ATV-AndroidTV", "appname": "MagentaTV", "appVersion": "104180",
@@ -88,6 +89,7 @@ class TelekomAccount:
         self.session_id = str(uuid4())
         self.config = None
         self.login = None
+        self.shape = ""
 
     async def _request(self, step, method, url, headers=None, **kwargs):
         if not _trusted(url):
@@ -198,24 +200,34 @@ class TelekomAccount:
         return "Basic " + base64.b64encode(f"{config['account']}:{persona}".encode()).decode()
 
     async def favorites(self):
-        """Station IDs with their stored index, in the user's order."""
+        """Favourites and, for their order, the personal channel list."""
         authorization = await self._authorization()
-        reply = await self._request(
-            "Favoriten abrufen", "GET", self.config["profile"].rstrip("/") + "/data/UserList",
-            params={"form": "cjson", "schema": "1.3"},
-            headers={"Authorization": authorization, "CID": f"{self.session_id}::{uuid4()}"})
-        lists = [row for row in reply.get("entries") or [] if isinstance(row, dict)]
-        found = [row for row in lists if row.get("title") == FAVORITES_TITLE]
-        if len(found) != 1:
-            raise AccountError("Favoriten abrufen", f"{len(found)} Favoritenlisten unter {len(lists)} Listen")
-        items = []
-        for item in found[0].get("items") or []:
-            station = numeric_id(item.get("aboutId")) if isinstance(item, dict) else ""
-            if station and type(item.get("index")) is int:
-                items.append((item["index"], station))
-        if not items or len({index for index, _ in items}) != len(items):
-            raise AccountError("Favoriten abrufen", "Liste leer oder nicht eindeutig sortiert")
-        return sorted(items)
+        base = self.config["profile"].rstrip("/") + "/data/"
+
+        async def read(name, **extra):
+            return await self._request(
+                "Favoriten abrufen", "GET", base + name, params={"form": "cjson", "schema": "1.3", **extra},
+                headers={"Authorization": authorization, "CID": f"{self.session_id}::{uuid4()}"})
+
+        entries = [row for row in (await read("UserList")).get("entries") or [] if isinstance(row, dict)]
+        result, notes = {}, []
+        for key, title in (("favorites", FAVORITES_TITLE), ("personal", PERSONAL_TITLE)):
+            lists = [row for row in entries if row.get("title") == title]
+            raw = [item for row in lists for item in row.get("items") or [] if isinstance(item, dict)]
+            if lists and not raw:
+                # Some lists only carry their items in a separate object.
+                try:
+                    reply = await read("UserListItem", byUserListId="|".join(numeric_id(row.get("id")) for row in lists))
+                    raw = [item for item in reply.get("entries") or [] if isinstance(item, dict)]
+                except AccountError as exc:
+                    notes.append(exc.detail)
+            result[key] = parse_items(raw)
+            notes.append(describe(key, lists, raw, result[key]))
+        self.shape = "; ".join(notes)
+        _LOGGER.debug("MagentaTV-Listen: %s", self.shape)
+        if not result["favorites"] and not result["personal"]:
+            raise AccountError("Favoriten abrufen", f"keine Sender unter {len(entries)} Listen ({self.shape})")
+        return result
 
     async def revoke(self):
         """Best effort: withdraw the stored access when disconnecting."""
@@ -232,21 +244,102 @@ class TelekomAccount:
             _LOGGER.debug("MagentaTV: Zugang konnte nicht widerrufen werden")
 
 
-NUMBERING = {"position": lambda position, index: position,
-             "index": lambda position, index: index,
-             "index+1": lambda position, index: index + 1}
+def _index(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str) and re.fullmatch(r"\d{1,5}", value.strip()):
+        return int(value)
+    return int(value) if isinstance(value, (int, float)) and 0 <= value < 100000 and value == int(value) else None
 
 
-def build_channels(items, directory, mode):
-    """Turn account entries into channel rows; returns (rows, unknown count)."""
+def parse_items(raw):
+    """(index or None, station ID) in the delivered order, without repetitions."""
+    items = {}
+    for item in raw:
+        station = numeric_id(item.get("aboutId"))
+        if station:
+            items.setdefault(station, _index(item.get("index")))
+    return [(index, station) for station, index in items.items()]
+
+
+def describe(key, lists, raw, items):
+    """Structure only, to understand a failure: no channels, IDs or account data."""
+    indexes = [index for index, _ in items if index is not None]
+    fields = ",".join(sorted({str(name)[:30] for item in raw[:5] for name in item})[:12])
+    return (f"{key}: {len(lists)} Liste(n), {len(raw)} Einträge, {len(items)} Sender, "
+            f"{len(indexes)} mit Position, {len(set(indexes))} verschieden, Felder {fields or '–'}")
+
+
+def _by_index(items, offset=None):
+    """Numbers from the index itself (offset) or from its order (None)."""
+    indexes = [index for index, _ in items]
+    if not items or None in indexes or len(set(indexes)) != len(indexes):
+        return None
+    if offset is not None:
+        return [(index + offset, station) for index, station in items]
+    return _ranked(station for _, station in sorted(items))
+
+
+def _ranked(stations):
+    return list(enumerate(stations, 1)) or None
+
+
+def _order_from(favorites, order):
+    """Favourites in the order of another list, if that covers all of them."""
+    stations = [station for _, station in favorites]
+    if not stations or any(station not in order for station in stations):
+        return None
+    return _ranked(sorted(stations, key=order.get))
+
+
+def _personal(data):
+    numbered = _by_index(data["personal"], 0)
+    return {station: number for number, station in numbered or []}
+
+
+def _with_personal_number(data, offset):
+    numbers = _personal(data)
+    if not data["favorites"] or any(station not in numbers for _, station in data["favorites"]):
+        return None
+    return [(numbers[station] + offset, station) for _, station in data["favorites"]]
+
+
+# How stored entries become channel numbers is not documented. All sensible
+# readings are compared with the known list; the first one wins a tie.
+NUMBERING = {
+    "position": lambda data, stations: _by_index(data["favorites"]),
+    "index": lambda data, stations: _by_index(data["favorites"], 0),
+    "index+1": lambda data, stations: _by_index(data["favorites"], 1),
+    "personal_order": lambda data, stations: _order_from(data["favorites"], _personal(data)),
+    "personal_number": lambda data, stations: _with_personal_number(data, 0),
+    "personal_number+1": lambda data, stations: _with_personal_number(data, 1),
+    "listed": lambda data, stations: _ranked(station for _, station in data["favorites"]),
+    "standard_order": lambda data, stations: _order_from(data["favorites"], {
+        key: channel["number"] for key, channel in stations.items() if type(channel.get("number")) is int}),
+    "personal_list": lambda data, stations: _by_index(data["personal"], 0),
+    "personal_list+1": lambda data, stations: _by_index(data["personal"], 1),
+    "personal_list_order": lambda data, stations: _by_index(data["personal"]),
+    "personal_list_listed": lambda data, stations: _ranked(station for _, station in data["personal"]),
+}
+
+
+def _stations(directory):
     stations = {}
     for channel in directory:
         for key in (channel.get("station"), channel["id"]):
             if key:
                 stations.setdefault(key, channel)
+    return stations
+
+
+def build_channels(data, directory, mode):
+    """Turn account entries into channel rows; returns (rows, unknown count)."""
+    stations = _stations(directory)
+    numbered = NUMBERING[mode](data, stations) if mode in NUMBERING else None
+    if not numbered:
+        return [], 0
     rows, unknown = [], 0
-    for position, (index, station) in enumerate(items, 1):
-        number = NUMBERING[mode](position, index)
+    for number, station in sorted(numbered):
         channel = stations.get(station)
         if not channel or not 1 <= number <= 9999:
             unknown += 1  # Keep the gap: the other numbers must stay correct.
@@ -263,9 +356,21 @@ def compare(rows, current):
     return len(rows) - len(changed), changed
 
 
-def best_mode(items, directory, current):
-    """The meaning of the stored index is not documented; the known list decides."""
-    return max(NUMBERING, key=lambda mode: compare(build_channels(items, directory, mode)[0], current)[0])
+def best_mode(data, directory, current):
+    """The reading that agrees best with the list already known to be right."""
+    def agreement(mode):
+        rows, _ = build_channels(data, directory, mode)
+        if not rows:
+            return -1
+        # Counts missing and surplus channels too, so a huge list cannot win.
+        return 2 * compare(rows, current)[0] / (len(rows) + len(current))
+
+    scores = {mode: agreement(mode) for mode in NUMBERING}
+    stored = max(("position", "index", "index+1"), key=scores.get)
+    best = max(scores, key=scores.get)
+    # A clear stored position beats chance matches after the user re-sorted the
+    # favourites. Only near-complete agreement speaks for another reading.
+    return best if scores[stored] < 0 or scores[best] >= 0.8 else stored
 
 
 class AccountFavorites:
@@ -341,14 +446,16 @@ class AccountFavorites:
             if not manual and age < timedelta(hours=24):
                 return
             try:
-                items = await self._client().favorites()
+                data = await self._client().favorites()
                 try:
                     directory = await load_directory()
                 except Exception as exc:
                     raise AccountError("Senderverzeichnis", type(exc).__name__) from exc
-                rows, unknown = build_channels(items, directory, self.state.get("mode", "position"))
-                if unknown * 10 > len(items):
-                    raise AccountError("Sender zuordnen", f"{unknown} von {len(items)} unbekannt")
+                rows, unknown = build_channels(data, directory, self.state.get("mode", "position"))
+                if not rows:
+                    raise AccountError("Sender zuordnen", "Sortierung nicht mehr eindeutig, bitte neu anmelden")
+                if unknown * 10 > len(rows) + unknown:
+                    raise AccountError("Sender zuordnen", f"{unknown} von {len(rows) + unknown} unbekannt")
             except AccountError as exc:
                 if isinstance(exc, LoginRequired):
                     self._issue("account_login")

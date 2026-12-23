@@ -58,7 +58,7 @@
       },
       "account_confirm": {
         "title": "Use these favourites?",
-        "description": "Found in the Telekom account: **{total} channels**. Current list: {current} channels.\n\nSame station on the same number: **{same} of {total}**. Not identified: {unknown}.\n\nDifferences:\n{changes}\n\nIf there are many unexpected differences, close this window and nothing changes. Submitting uses the list for all receivers and synchronises it daily."
+        "description": "Found in the Telekom account: **{total} channels**. Current list: {current} channels.\n\nSame station on the same number: **{same} of {total}**. Not identified: {unknown}. Detected numbering: `{order}`.\n\nDifferences:\n{changes}\n\nIf there are many unexpected differences, close this window and nothing changes. Submitting uses the list for all receivers and synchronises it daily."
       },
       "account_disconnect": {
         "title": "Disconnect the Telekom account",

@@ -158,14 +158,14 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
             except AccountError as again:return self._account_failed(again)
             return self._show_code({"base":"code_failed"})
         try:
-            items=await self._client.favorites()
+            found=await self._client.favorites()
             directory=await self._directory()
         except AccountError as exc:return self._account_failed(exc)
         data=self.hass.data.get(DOMAIN,{}).get(self.config_entry.entry_id)
         current=(data["favorites"].data or {}).get("channels",[]) if data else []
-        mode=best_mode(items,directory,current)
-        rows,unknown=build_channels(items,directory,mode)
-        if not rows:return self._account_failed(AccountError("Sender zuordnen","kein Sender erkannt"))
+        mode=best_mode(found,directory,current)
+        rows,unknown=build_channels(found,directory,mode)
+        if not rows:return self._account_failed(AccountError("Sender zuordnen","kein Sender erkannt; "+self._client.shape))
         self._preview=(mode,rows,unknown,current)
         return await self.async_step_account_confirm()
 
@@ -181,7 +181,7 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
             shown=[f"{row['number']} – {row['name']}" for row in changed[:15]]
             if len(changed)>15:shown.append(f"… (+{len(changed)-15})")
             return self.async_show_form(step_id="account_confirm",data_schema=vol.Schema({}),description_placeholders={
-                "total":str(len(rows)),"current":str(len(current)),"same":str(same),"unknown":str(unknown),
+                "total":str(len(rows)),"current":str(len(current)),"same":str(same),"unknown":str(unknown),"order":mode,
                 "changes":"\n".join("- "+line for line in shown) or "–"})
         await (await get_account(self.hass)).connect(self._client,mode,rows)
         return self._finish_account()

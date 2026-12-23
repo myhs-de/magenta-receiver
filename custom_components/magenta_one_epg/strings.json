@@ -58,7 +58,7 @@
       },
       "account_confirm": {
         "title": "Favoriten übernehmen?",
-        "description": "Im Telekom-Konto gefunden: **{total} Sender**. Bisherige Liste: {current} Sender.\n\nGleicher Sender auf gleicher Nummer: **{same} von {total}**. Nicht zugeordnet: {unknown}.\n\nUnterschiede:\n{changes}\n\nBei vielen unerwarteten Unterschieden schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen."
+        "description": "Im Telekom-Konto gefunden: **{total} Sender**. Bisherige Liste: {current} Sender.\n\nGleicher Sender auf gleicher Nummer: **{same} von {total}**. Nicht zugeordnet: {unknown}. Erkannte Zählweise: `{order}`.\n\nUnterschiede:\n{changes}\n\nBei vielen unerwarteten Unterschieden schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen."
       },
       "account_disconnect": {
         "title": "Telekom-Konto trennen",
