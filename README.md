@@ -3,6 +3,7 @@
 Unofficial Home Assistant integration for MagentaTV One: media player, remote,
 current programme, Bundesliga EPG, channel list, installed apps and artwork.
 Uses the receiver's local ADB connection. Not affiliated with Deutsche Telekom.
+The Telekom "T" is a trademark of Deutsche Telekom AG and only identifies the supported device.
 
 ## Installation (HACS)
 1. HACS > three dots > Custom repositories.
@@ -12,7 +13,7 @@ Uses the receiver's local ADB connection. Not affiliated with Deutsche Telekom.
 Details and receiver setup: see INSTALLATION.txt (German).
 
 ## Channel list and station logos
-No channel list, station logos or brand images are included. Put your own files
+No channel list or station logos are included. Put your own files
 in `/config/magenta_one_private/` and restart Home Assistant:
 
 - `favorites.json`: same format as `magenta_one_favorites.example.json`, numbered from 1 without gaps
@@ -71,4 +72,4 @@ Original valid MagentaTV EPG artwork takes precedence again, followed by TV Movi
 Removes TV SPIELFILM as an artwork provider, including network lookup, provider diagnostics and provider code. MagentaTV > TV Movie > XMLTV > TVmaze episode/series > station logo. Shared programme matching is retained without network access. No other changes.
 
 ## 0.6.13
-Channel list, station logos and brand images are no longer part of the integration. The list and logos are read from `/config/magenta_one_private/`. No other functional changes.
+Channel list, station logos and the MagentaTV wordmark are no longer part of the integration. The list and logos are read from `/config/magenta_one_private/`. No other functional changes.

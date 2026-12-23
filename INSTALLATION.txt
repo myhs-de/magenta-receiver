@@ -1,5 +1,5 @@
 HINWEIS AB 0.6.13
-Senderliste, Senderlogos und Brand-Bilder sind nicht mehr enthalten. Wo unten
+Senderliste, Senderlogos und MagentaTV-Schriftzug sind nicht mehr enthalten. Wo unten
 von mitgelieferten 127 Favoriten oder Logos die Rede ist, gilt stattdessen:
 eigene Dateien nach /config/magenta_one_private/ legen (favorites.json und
 logos/<Nummer>.png) und Home Assistant neu starten. Installation ueber HACS:
