@@ -19,6 +19,7 @@ async def async_get_config_entry_diagnostics(hass,entry):
             "favorites_count":len(favorites.get("channels",[])),
             "favorites_status":favorites.get("status"),
             "favorites_source":favorites.get("quelle"),
+            "account_connected":bool(hass.data.get(DOMAIN+"_account") and hass.data[DOMAIN+"_account"].connected),
             "wake_on_lan_known":bool(entry.data.get("macs")),
             "serial_known":bool(entry.data.get("serial")),
             "compact_status":bool(data.get("direct") and data["direct"].compact),

@@ -1,11 +1,18 @@
 """Configure a receiver directly using local network ADB and an individual name."""
+from datetime import datetime, timezone
 import ipaddress
+import logging
 import uuid
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from .account import (LOGIN_PAGE, AccountError, LoginPending, TelekomAccount, best_mode,
+                      build_channels, compare, get_account)
 from .const import DOMAIN, CONF_NAME, CONF_PRIMARY, CONF_HOST, CONF_PORT, CONF_KEY_ID, CONF_SERIAL, CONF_MACS, instance_name, option
 from .direct_adb import DirectADB, NotAuthorized, default_key_id
+
+_LOGGER=logging.getLogger(__name__)
 
 class MagentaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION=1
@@ -102,7 +109,84 @@ class MagentaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return MagentaOptionsFlow()
 
 class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
+    _client=None
+    _code=None
+    _preview=None
+
     async def async_step_init(self,user_input=None):
+        connected=(await get_account(self.hass)).connected
+        return self.async_show_menu(step_id="init",menu_options=
+            ["settings","account_login","account_disconnect"] if connected else ["settings","account_login"])
+
+    def _finish_account(self):
+        """The account serves every receiver, so all of them take over the list."""
+        for entry in self.hass.config_entries.async_loaded_entries(DOMAIN):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(title="",data=dict(self.config_entry.options))
+
+    def _account_failed(self,exc):
+        _LOGGER.warning("Anmeldung für MagentaTV-Favoriten fehlgeschlagen: %s",exc)
+        return self.async_abort(reason="account_failed",description_placeholders={"error":str(exc)})
+
+    async def async_step_account_disconnect(self,user_input=None):
+        if user_input is None:
+            return self.async_show_form(step_id="account_disconnect",data_schema=vol.Schema({}))
+        await (await get_account(self.hass)).disconnect()
+        return self._finish_account()
+
+    async def async_step_account_login(self,user_input=None):
+        self._client=TelekomAccount(async_get_clientsession(self.hass))
+        try:self._code=await self._client.start_login()
+        except AccountError as exc:return self._account_failed(exc)
+        return await self.async_step_account_code()
+
+    def _show_code(self,errors=None):
+        code,minutes=self._code
+        return self.async_show_form(step_id="account_code",data_schema=vol.Schema({}),errors=errors or {},
+            description_placeholders={"url":LOGIN_PAGE,"code":code,"minutes":str(minutes)})
+
+    async def async_step_account_code(self,user_input=None):
+        if user_input is None:return self._show_code()
+        try:
+            if not self._client.refresh_token:await self._client.finish_login()
+        except LoginPending:
+            return self._show_code({"base":"code_pending"})
+        except AccountError as exc:
+            # Not confirmed in time or refused: offer a fresh code once more.
+            _LOGGER.warning("MagentaTV-Code nicht bestätigt: %s",exc)
+            try:self._code=await self._client.start_login()
+            except AccountError as again:return self._account_failed(again)
+            return self._show_code({"base":"code_failed"})
+        try:
+            items=await self._client.favorites()
+            directory=await self._directory()
+        except AccountError as exc:return self._account_failed(exc)
+        data=self.hass.data.get(DOMAIN,{}).get(self.config_entry.entry_id)
+        current=(data["favorites"].data or {}).get("channels",[]) if data else []
+        mode=best_mode(items,directory,current)
+        rows,unknown=build_channels(items,directory,mode)
+        if not rows:return self._account_failed(AccountError("Sender zuordnen","kein Sender erkannt"))
+        self._preview=(mode,rows,unknown,current)
+        return await self.async_step_account_confirm()
+
+    async def _directory(self):
+        from .programme_cache import get_shared
+        try:return await get_shared(self.hass).directory(self.hass,datetime.now(timezone.utc))
+        except Exception as exc:raise AccountError("Senderverzeichnis",type(exc).__name__) from exc
+
+    async def async_step_account_confirm(self,user_input=None):
+        mode,rows,unknown,current=self._preview
+        if user_input is None:
+            same,changed=compare(rows,current)
+            shown=[f"{row['number']} – {row['name']}" for row in changed[:15]]
+            if len(changed)>15:shown.append(f"… (+{len(changed)-15})")
+            return self.async_show_form(step_id="account_confirm",data_schema=vol.Schema({}),description_placeholders={
+                "total":str(len(rows)),"current":str(len(current)),"same":str(same),"unknown":str(unknown),
+                "changes":"\n".join("- "+line for line in shown) or "–"})
+        await (await get_account(self.hass)).connect(self._client,mode,rows)
+        return self._finish_account()
+
+    async def async_step_settings(self,user_input=None):
         from .const import (option,CONF_POLL,CONF_EPG_POLL,CONF_APP_POLL,CONF_ARTWORK,
                             CONF_FAVORITES_FILE,DEFAULT_POLL,DEFAULT_EPG_POLL,DEFAULT_APP_POLL,
                             CONF_STANDBY_POLL,DEFAULT_STANDBY_POLL,CONF_FAVORITES_PATH,CONF_AUTO_CHANNELS)
@@ -147,4 +231,4 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
                         except Exception:errors["base"]="cannot_connect"
             if not errors:
                 return self.async_create_entry(title="",data=user_input)
-        return self.async_show_form(step_id="init",data_schema=vol.Schema(fields),errors=errors)
+        return self.async_show_form(step_id="settings",data_schema=vol.Schema(fields),errors=errors)

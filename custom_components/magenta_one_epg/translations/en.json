@@ -28,7 +28,7 @@
   },
   "options": {
     "step": {
-      "init": {
+      "settings": {
         "title": "MagentaTV settings",
         "description": "Changes reload this receiver only. Optionally select a complete per-box favourites JSON. TVmaze receives only the programme title.",
         "data": {
@@ -43,6 +43,26 @@
           "favorites_path": "Favourites file (filename in /config)",
           "auto_channels": "Use the provider's standard list if there are no favourites"
         }
+      },
+      "init": {
+        "title": "MagentaTV",
+        "menu_options": {
+          "settings": "Settings of this receiver",
+          "account_login": "Load favourites from the Telekom account (sign in with a code)",
+          "account_disconnect": "Disconnect the Telekom account"
+        }
+      },
+      "account_code": {
+        "title": "Sign in to the Telekom account",
+        "description": "1. Open {url} and sign in with your Telekom login.\n2. Enter this code there: **{code}**\n3. Only then submit this form.\n\nThe code is valid for about {minutes} minutes. Home Assistant never receives a password, but stores an access key. A device named \"Home Assistant\" appears in the Telekom account and may count towards the device limit. The interface is unofficial."
+      },
+      "account_confirm": {
+        "title": "Use these favourites?",
+        "description": "Found in the Telekom account: **{total} channels**. Current list: {current} channels.\n\nSame station on the same number: **{same} of {total}**. Not identified: {unknown}.\n\nDifferences:\n{changes}\n\nIf there are many unexpected differences, close this window and nothing changes. Submitting uses the list for all receivers and synchronises it daily."
+      },
+      "account_disconnect": {
+        "title": "Disconnect the Telekom account",
+        "description": "The stored access is deleted. Your own favourites file is used again."
       }
     },
     "error": {
@@ -51,7 +71,12 @@
       "not_magenta": "MagentaTV app not found",
       "cannot_connect": "ADB connection failed",
       "invalid_favorites_path": "Use a JSON filename in /config without subdirectories.",
-      "not_authorized": "Approve the debugging prompt on the TV with \"Always allow\" and try again."
+      "not_authorized": "Approve the debugging prompt on the TV with \"Always allow\" and try again.",
+      "code_pending": "The code has not been confirmed yet. Enter it on the Telekom page first.",
+      "code_failed": "The code was not confirmed or has expired. Here is a new one."
+    },
+    "abort": {
+      "account_failed": "Loading the favourites failed ({error}). Your channel list is unchanged."
     }
   },
   "issues": {
@@ -78,6 +103,14 @@
     "channels_copy": {
       "title": "MagentaTV: favourites file not found",
       "description": "{name}: /config/magenta_one_private/favorites.json is missing or invalid. Your last loaded favourites remain in use. Restore the file and restart Home Assistant."
+    },
+    "account_login": {
+      "title": "MagentaTV: Telekom sign-in expired",
+      "description": "Favourites can no longer be synchronised. The last list remains active. Sign in again under Settings > Devices & services > MagentaTV > Configure."
+    },
+    "account_check": {
+      "title": "MagentaTV: favourites list much shorter",
+      "description": "The Telekom account suddenly holds less than half as many favourites. The previous list remains active. If this was intended, press the refresh favourites button."
     }
   },
   "services": {

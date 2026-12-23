@@ -98,3 +98,10 @@ Channel list, station logos and the MagentaTV wordmark are no longer part of the
 
 ## 0.7.1
 Personal favourites are always used. The provider's standard channel list is now opt-in, because its numbers do not match the favourites on the receiver. The last loaded favourites are kept if the file goes missing.
+
+## 0.8.0
+Optional: load the favourites from your own Telekom account. Open the integration's options, choose the sign-in with a code and confirm it on telekom.de/tv-login. You see a comparison with your current list before anything changes. The list is then synchronised daily and with a button; any failure keeps the last valid list.
+
+- No password is stored, only an access key in Home Assistant's `.storage` folder (included in backups). Disconnecting deletes it.
+- Only the favourites are read; nothing in the account is changed. A device named "Home Assistant" may appear there and count towards the device limit.
+- The interface is unofficial and undocumented. It can stop working at any time and may not be covered by Telekom's terms. The protocol was understood with the help of the open-source project [pvr.magenta](https://github.com/nirvana-7777/pvr.magenta); no code was copied.

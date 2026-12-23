@@ -21,6 +21,11 @@ def initial_favorites(saved, adb_id):
             "erfasst":len(channels),"erwartet":len(channels),
             "stamp":None,"quelle":"MagentaTV-Websenderliste (08.12.2026)"}
 
+def account_favorites(rows,updated):
+    """The user's favourites as stored in the Telekom account."""
+    return {"channels":rows,"status":"verfügbar (Telekom-Konto)","vollstaendig":True,
+            "erfasst":len(rows),"erwartet":len(rows),"stamp":updated,"quelle":"Telekom-Konto"}
+
 def copied_favorites(rows):
     """Last known personal list, if its file has gone missing."""
     return {"channels":rows,"status":"verfügbar (gespeicherte Kopie)","vollstaendig":True,

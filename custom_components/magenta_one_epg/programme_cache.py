@@ -216,3 +216,11 @@ class SharedEPG:
         async with lock:
             await hass.async_add_executor_job(self.client.refresh_directory,now)
             return self.client.channels
+
+def get_shared(hass):
+    """The one EPG client of this Home Assistant instance."""
+    from .api import EPGClient
+    from .const import DOMAIN
+    key=DOMAIN+"_shared_epg"
+    if key not in hass.data:hass.data[key]=SharedEPG(EPGClient())
+    return hass.data[key]

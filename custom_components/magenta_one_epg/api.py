@@ -211,7 +211,7 @@ class EPGClient:
                 name=station.get("title") or e.get("title")
                 sid=numeric_id(e.get("id"))
                 if name and sid:
-                    channels.append({"name":str(name),"id":sid,"number":e.get("dt$displayChannelNumber"),
+                    channels.append({"name":str(name),"id":sid,"station":numeric_id(next(iter(stations),None)) if isinstance(stations,dict) else "","number":e.get("dt$displayChannelNumber"),
                                      "quality":station.get("dt$quality"),"logo":station_logo(station),
                                      "adult":bool(e.get("dt$isAdult"))})
             if len(entries)<100:break

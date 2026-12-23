@@ -28,7 +28,7 @@
   },
   "options": {
     "step": {
-      "init": {
+      "settings": {
         "title": "MagentaTV – Einstellungen",
         "description": "Änderungen laden nur diese Box neu. Optional je Box eine vollständige Favoriten-JSON wählen. TVmaze erhält nur den Sendungstitel.",
         "data": {
@@ -43,6 +43,26 @@
           "favorites_path": "Favoritendatei (Dateiname in /config)",
           "auto_channels": "Telekom-Standardliste verwenden, wenn keine Favoriten vorhanden sind"
         }
+      },
+      "init": {
+        "title": "MagentaTV",
+        "menu_options": {
+          "settings": "Einstellungen dieser Box",
+          "account_login": "Favoriten aus dem Telekom-Konto laden (Anmeldung per Code)",
+          "account_disconnect": "Telekom-Konto trennen"
+        }
+      },
+      "account_code": {
+        "title": "Mit dem Telekom-Konto anmelden",
+        "description": "1. Öffne {url} und melde dich mit deinem Telekom-Login an.\n2. Gib dort diesen Code ein: **{code}**\n3. Schicke erst danach dieses Formular ab.\n\nDer Code gilt etwa {minutes} Minuten. Home Assistant erhält kein Passwort, speichert aber einen Zugangsschlüssel. Im Telekom-Konto erscheint ein Gerät namens „Home Assistant“, das zum Gerätelimit zählen kann. Die Schnittstelle ist inoffiziell."
+      },
+      "account_confirm": {
+        "title": "Favoriten übernehmen?",
+        "description": "Im Telekom-Konto gefunden: **{total} Sender**. Bisherige Liste: {current} Sender.\n\nGleicher Sender auf gleicher Nummer: **{same} von {total}**. Nicht zugeordnet: {unknown}.\n\nUnterschiede:\n{changes}\n\nBei vielen unerwarteten Unterschieden schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen."
+      },
+      "account_disconnect": {
+        "title": "Telekom-Konto trennen",
+        "description": "Der gespeicherte Zugang wird gelöscht. Danach gilt wieder deine eigene Favoritendatei."
       }
     },
     "error": {
@@ -51,7 +71,12 @@
       "not_magenta": "Keine MagentaTV-App gefunden",
       "cannot_connect": "ADB-Verbindung fehlgeschlagen",
       "invalid_favorites_path": "Nur ein JSON-Dateiname in /config, ohne Unterordner.",
-      "not_authorized": "Bitte die Debugging-Anfrage am Fernseher mit „Immer zulassen“ bestätigen und erneut versuchen."
+      "not_authorized": "Bitte die Debugging-Anfrage am Fernseher mit „Immer zulassen“ bestätigen und erneut versuchen.",
+      "code_pending": "Der Code wurde noch nicht bestätigt. Bitte zuerst auf der Telekom-Seite eingeben.",
+      "code_failed": "Der Code wurde nicht bestätigt oder ist abgelaufen. Hier ist ein neuer Code."
+    },
+    "abort": {
+      "account_failed": "Das Laden der Favoriten hat nicht geklappt ({error}). Deine bisherige Senderliste bleibt unverändert."
     }
   },
   "issues": {
@@ -78,6 +103,14 @@
     "channels_copy": {
       "title": "MagentaTV: Favoritendatei nicht gefunden",
       "description": "{name}: /config/magenta_one_private/favorites.json fehlt oder ist ungültig. Deine zuletzt geladenen Favoriten werden weiter verwendet. Lege die Datei wieder ab und starte Home Assistant neu."
+    },
+    "account_login": {
+      "title": "MagentaTV: Telekom-Anmeldung abgelaufen",
+      "description": "Die Favoriten können nicht mehr abgeglichen werden. Die letzte Liste bleibt aktiv. Melde dich unter Einstellungen > Geräte & Dienste > MagentaTV > Konfigurieren neu an."
+    },
+    "account_check": {
+      "title": "MagentaTV: Favoritenliste stark verkürzt",
+      "description": "Im Telekom-Konto stehen plötzlich weniger als halb so viele Favoriten. Die bisherige Liste bleibt vorsorglich aktiv. War das Absicht, drücke „Favoriten aktualisieren“."
     }
   },
   "services": {

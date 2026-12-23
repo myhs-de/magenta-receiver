@@ -12,15 +12,16 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.debounce import Debouncer
-from homeassistant.helpers.event import async_call_later
-from .api import EPGClient, directory_channels, programme_title_matches
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from .api import directory_channels, programme_title_matches
 from .channels import channel_options, channel_confirmation, channel_identity, digit_command, transport_command
 from .artwork import XMLTVArtwork
 from .series_artwork import SeriesArtwork
 from .tvmovie_artwork import TVMovieArtwork
-from .programme_cache import ProgrammeImageCache, SharedEPG, active_programme
+from .programme_cache import ProgrammeImageCache, active_programme, get_shared
 from .favorite_sync import read_favorites
-from .favorites import automatic_favorites, copied_favorites, initial_favorites
+from .favorites import account_favorites, automatic_favorites, copied_favorites, initial_favorites
 from .web_favorites import HAS_LOGOS, LOGO_DIR, WEB_FAVORITES
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers import entity_registry as er
@@ -31,13 +32,14 @@ from .const import (DOMAIN, CONF_ADB, CONF_CONTROL, CONF_HOST, CONF_PORT, instan
 from .direct_adb import (DirectADB, control_command, STATUS_COMMAND, parse_status, is_unreachable, default_key_id)
 from .apps import APP_QUERY, MAGENTA_PACKAGE, KNOWN, SYSTEM_PREFIXES, parse_apps, launch_command
 from .play_catalog import PlayCatalog, catalog_options, fallback_logo
+from .account import SIGNAL_FAVORITES, get_account
 from .icon_cache import IconCache, ASSET_BASE, apk_icon
 from .health import HealthTracker
 from .apps import PACKAGE_RE
 import re
 
 _LOGGER=logging.getLogger(__name__)
-PLATFORMS=[Platform.MEDIA_PLAYER,Platform.SENSOR,Platform.REMOTE]
+PLATFORMS=[Platform.MEDIA_PLAYER,Platform.SENSOR,Platform.REMOTE,Platform.BUTTON]
 CONFIG_SCHEMA=cv.config_entry_only_config_schema(DOMAIN)
 # The receiver collects digits for a moment before tuning. A second number
 # sent too early would be appended to the first one.
@@ -109,9 +111,7 @@ async def async_setup_entry(hass,entry):
         direct=DirectADB(host,port,hass.config.path(".storage",DOMAIN,"keys"),key_id=entry.data[CONF_KEY_ID])
     # Preserve the per-entry import and fall back to the supplied account web snapshot.
     seed_id=adb_id
-    shared=hass.data.get(DOMAIN+"_shared_epg")
-    if shared is None:
-        shared=hass.data[DOMAIN+"_shared_epg"]=SharedEPG(EPGClient())
+    shared=get_shared(hass)
     image_cache=hass.data.setdefault(DOMAIN+"_programme_images",ProgrammeImageCache())
     artwork=hass.data.setdefault(DOMAIN+"_artwork",XMLTVArtwork())
     series=hass.data.setdefault(DOMAIN+"_series_artwork",SeriesArtwork())
@@ -165,6 +165,23 @@ async def async_setup_entry(hass,entry):
         if isinstance(known,dict) and known.get("channels"):
             base_favorites=automatic_favorites(known["channels"])
             favorites.async_set_updated_data(base_favorites)
+    account=await get_account(hass)
+    @callback
+    def apply_account():
+        """The account list replaces every other source while connected."""
+        nonlocal base_favorites
+        if not account.rows:return
+        base_favorites=account_favorites(account.rows,account.updated)
+        favorites.async_set_updated_data(base_favorites)
+    apply_account()
+    entry.async_on_unload(async_dispatcher_connect(hass,SIGNAL_FAVORITES,apply_account))
+    async def refresh_account(manual=False):
+        await account.refresh(lambda:shared.directory(hass,datetime.now(timezone.utc)),manual)
+    @callback
+    def check_account(_now=None):
+        if account.connected:
+            entry.async_create_background_task(hass,refresh_account(),"MagentaTV account favourites")
+    entry.async_on_unload(async_track_time_interval(hass,check_account,timedelta(minutes=30)))
     async def load_directory():
         """Load logos and, only if chosen, the standard channel list."""
         nonlocal base_favorites
@@ -180,13 +197,13 @@ async def async_setup_entry(hass,entry):
         await directory_store.async_save({"channels":rows})
     sync_checked=None
     sync_store=Store(hass,1,f"{DOMAIN}.{entry.entry_id}.file_favorites")
-    if option(entry,CONF_FAVORITES_FILE,False):
+    if option(entry,CONF_FAVORITES_FILE,False) and not account.rows:
         last_valid=await sync_store.async_load()
         if isinstance(last_valid,dict) and last_valid.get("channels"):
             favorites.async_set_updated_data(last_valid)
     async def refresh_favorites():
         nonlocal sync_checked
-        if not option(entry,CONF_FAVORITES_FILE,False):return
+        if account.rows or not option(entry,CONF_FAVORITES_FILE,False):return
         now=datetime.now(timezone.utc)
         if sync_checked and now-sync_checked<timedelta(seconds=60):return
         sync_checked=now
@@ -725,13 +742,16 @@ async def async_setup_entry(hass,entry):
     await live.async_config_entry_first_refresh()
     # Initial EPG values set immediately; real network refresh after platforms loaded.
     epg.async_set_updated_data({"current":{}})
-    data={"tune":tune,"zap":zap,"bundesliga":bundesliga,"station_logo":station_logo,"image_cache":image_cache,"icons":icons,"guide":guide,"live":live,"epg":epg,"catalog":catalog,"adb":adb_id,"control":control_id,"favorites":favorites,"key_command":key_command,"device_command":device_command,"app_command":app_command,"direct":direct,"watch_next_probe":watch_next_probe,"inspect_intents":inspect_intents,"test_channels":test_channels}
+    data={"refresh_account":refresh_account,"tune":tune,"zap":zap,"bundesliga":bundesliga,"station_logo":station_logo,"image_cache":image_cache,"icons":icons,"guide":guide,"live":live,"epg":epg,"catalog":catalog,"adb":adb_id,"control":control_id,"favorites":favorites,"key_command":key_command,"device_command":device_command,"app_command":app_command,"direct":direct,"watch_next_probe":watch_next_probe,"inspect_intents":inspect_intents,"test_channels":test_channels}
     hass.data.setdefault(DOMAIN,{})[entry.entry_id]=data
     # Remove only this entry's obsolete import button from the registry.
     registry=er.async_get(hass)
     old_button=registry.async_get_entity_id("button",DOMAIN,entry.entry_id+"_import_favorites")
     if old_button:
         registry.async_remove(old_button)
+    refresh_button=registry.async_get_entity_id("button",DOMAIN,entry.entry_id+"_refresh_favorites")
+    if refresh_button and not account.connected:
+        registry.async_remove(refresh_button)
     await hass.config_entries.async_forward_entry_setups(entry,PLATFORMS)
     previous=watched()
     previous_packages=catalog_packages()
@@ -796,6 +816,7 @@ async def async_setup_entry(hass,entry):
     entry.async_create_background_task(hass,epg.async_request_refresh(),"MagentaTV One initial EPG")
     entry.async_create_background_task(hass,catalog.async_request_refresh(),"MagentaTV initial Play catalog")
     entry.async_create_background_task(hass,bundesliga.async_request_refresh(),"MagentaTV initial Bundesliga")
+    check_account()
     return True
 
 async def async_unload_entry(hass,entry):

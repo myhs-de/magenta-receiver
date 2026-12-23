@@ -138,7 +138,7 @@ def feed(url, params, headers=None):
                 rows.append({
                     "id": f"http://x/ChannelSchedule/{1000 + number}{int(quality == 'HD')}",
                     "dt$displayChannelNumber": number, "dt$isRadio": False, "dt$isAdult": False,
-                    "stations": {"http://x/Station/1": {
+                    "stations": {f"http://x/Station/{9000 + number}": {
                         "title": name, "dt$quality": quality,
                         "thumbnails": {"stationLogoColored": {
                             "url": f"https://dt-image-storage.broadpeak-vcdn.com/{number}.png"}}}},
