@@ -16,7 +16,7 @@ from .const import USER_AGENT
 
 MAX_IMAGE=3*1024*1024
 MAX_CACHE=16*1024*1024
-MAX_ENTRIES=40
+MAX_ENTRIES=120  # Programme previews and logos are small; MAX_CACHE limits the memory.
 UTC=timezone.utc
 
 def _public_url(url):

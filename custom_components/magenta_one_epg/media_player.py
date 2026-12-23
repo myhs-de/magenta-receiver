@@ -1,5 +1,7 @@
 """A combined media player, based on live ADB metadata and EPG."""
 from datetime import datetime, timezone
+import hashlib
+from pathlib import Path
 from .web_favorites import WEB_FAVORITES, HAS_LOGOS, LOGO_DIR
 from .apps import parse_apps, MAGENTA_PACKAGE
 from .play_catalog import catalog_name, catalog_options, fallback_logo
@@ -39,7 +41,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         self._attr_unique_id=entry.entry_id+"_player"
         self._attr_name=instance_name(entry)
         self.epg=data["epg"];self.control=data["control"];self.favorites=data["favorites"]; self.tune=data["tune"];self.zap=data["zap"];self.station_logo=data["station_logo"]
-        self._memo={}
+        self._memo={};self._previews={};self._icon=None
         self.direct=bool(data.get("direct")); self.device_command=data["device_command"]; self.app_command=data["app_command"]
         self.key_command=data["key_command"]
         self.catalog=data.get("catalog")
@@ -196,6 +198,40 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         if not self.media_channel:return self.current_app_logo
         return self.station_logo(self.live.get("sender"))
     async def async_get_media_image(self):
+        """Never answer an announced image with an error: browsers show a "?"."""
+        data,mime=await self._find_media_image()
+        return (data,mime) if data else await self._placeholder()
+    async def _placeholder(self):
+        if self._icon is None:
+            try:self._icon=await self.hass.async_add_executor_job((Path(__file__).parent/"brand"/"icon.png").read_bytes)
+            except OSError:return None,None
+        return self._icon,"image/png"
+    async def _cached_image(self,url):
+        if not url or not self.image_cache:return None,None
+        return await self.hass.async_add_executor_job(self.image_cache.get,url)
+    async def _station_image(self,sender,number=None):
+        """Own logo file first, then the logo from the channel directory."""
+        if number is not None:
+            try:return await self.hass.async_add_executor_job((LOGO_DIR/f"{number}.png").read_bytes),"image/png"
+            except OSError:pass
+        return await self._cached_image(self.station_logo(sender))
+    def _browse_thumbnail(self,label,url,row):
+        """Programme previews come through Home Assistant, with the logo as fallback."""
+        if not url or not self.image_cache:return self.station_thumbnail(row)
+        key=hashlib.sha256(url.encode()).hexdigest()[:24]
+        self._previews[key]=url
+        while len(self._previews)>200:self._previews.pop(next(iter(self._previews)))
+        return self.get_browse_image_url("channel",label,key)
+    async def async_get_browse_image(self,media_content_type,media_content_id,media_image_id=None):
+        # Only addresses offered by the guide itself, never one from the request.
+        data,mime=await self._cached_image(self._previews.get(media_image_id))
+        if data:return data,mime
+        row=self.options.get(media_content_id)
+        if row:
+            name=display_channel_name(row)
+            data,mime=await self._station_image(row.get("name"),self.station_logo_number(name,row.get("number")))
+        return (data,mime) if data else await self._placeholder()
+    async def _find_media_image(self):
         # HA's external image downloader cannot fetch a relative path:
         # read local app artwork directly, without an HTTP loopback request.
         logo=self.current_app_logo if not self.media_channel else None
@@ -218,10 +254,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
             except Exception:
                 pass
         number=self.logo_number
-        if number is None and self.media_channel:
-            logo=self.station_logo(self.live.get("sender"))
-            if logo and self.image_cache:return await self.hass.async_add_executor_job(self.image_cache.get,logo)
-            return None,None
+        if self.media_channel:return await self._station_image(self.live.get("sender"),number)
         if number is None:
             # If a series poster failed, still try the fixed official app icon.
             logo=self.current_app_logo if not self.media_channel else None
@@ -239,10 +272,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
                             if 0<len(data)<=1024*1024:return data,response.content_type
                 except Exception:pass
             return None,None
-        path=LOGO_DIR/f"{number}.png"
-        try:
-            return await self.hass.async_add_executor_job(path.read_bytes),"image/png"
-        except OSError:return None,None
+        return None,None
     @property
     def media_duration(self):
         p=self.now_programme
@@ -348,7 +378,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
                 if current:label="Jetzt: "+label
                 children.append(BrowseMedia(title=label,media_class="video",media_content_type="channel",
                     media_content_id=media_content_id,can_play=self.can_choose and current,can_expand=False,
-                    thumbnail=p.get("image") or self.station_thumbnail(row)))
+                    thumbnail=self._browse_thumbnail(media_content_id,p.get("image"),row)))
             if not children:
                 children=[BrowseMedia(title="Keine eindeutigen Programmdaten verfügbar",media_class="video",
                     media_content_type="channel",media_content_id=media_content_id,can_play=False,can_expand=False,

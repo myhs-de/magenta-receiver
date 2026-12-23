@@ -114,3 +114,6 @@ If the account does not state a clear channel order, you choose the one that mat
 
 ## 0.8.3
 More possible orders for the account favourites: repeated positions, the personal channel list with gaps and any other numeric field of the entries. The sign-in dialog and the diagnostics show the structure of the reply (no channels or account data).
+
+## 0.8.4
+No more "?" instead of a picture: every announced image is answered with the programme image, the station logo or, as a last resort, the integration icon. Guide previews are loaded through Home Assistant instead of directly from other servers.

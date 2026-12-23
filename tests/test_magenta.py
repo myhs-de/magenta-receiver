@@ -272,3 +272,33 @@ async def test_standard_list_is_never_used_silently(hass, entry):
     assert not sources(hass)
     # Logos from the directory still work.
     assert hass.data["media_player"].get_entity(PLAYER).station_logo("ZDF").endswith("/2.png")
+
+
+async def test_announced_images_are_always_delivered(hass, entry, box, monkeypatch, hass_client_no_auth):
+    client = await hass_client_no_auth()
+    cache = hass.data[DOMAIN + "_programme_images"]
+
+    async def load(url):
+        reply = await client.get(url)
+        return reply.status, reply.content_type, await reply.read()
+
+    assert await load(hass.states.get(PLAYER).attributes["entity_picture"]) == (200, "image/png", PNG)
+    player = hass.data["media_player"].get_entity(PLAYER)
+    guide = await player.async_browse_media("channel", "2 - ZDF HD")
+    preview = guide.children[0].thumbnail
+    assert preview.startswith("/api/media_player_proxy/")
+    assert (await load(preview))[0] == 200
+    # An address from outside is never fetched on request.
+    assert (await player.async_get_browse_image("channel", "2 - ZDF HD", "https://img.example.com/x.png"))[0]
+
+    # No image source works at all: still a picture, for player and guide.
+    monkeypatch.setattr(cache, "get", lambda url: (None, None))
+    for url in (hass.states.get(PLAYER).attributes["entity_picture"], preview):
+        status, mime, data = await load(url)
+        assert (status, mime) == (200, "image/png")
+        assert data != PNG and data.startswith(b"\x89PNG")
+
+
+async def test_missing_logo_file_uses_directory_logo(hass, entry, monkeypatch):
+    player = hass.data["media_player"].get_entity(PLAYER)
+    assert await player._station_image("ZDF", 99999) == (PNG, "image/png")
