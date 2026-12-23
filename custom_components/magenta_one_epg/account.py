@@ -336,12 +336,12 @@ def build_channels(data, directory, mode):
     """Turn account entries into channel rows; returns (rows, unknown count)."""
     stations = _stations(directory)
     numbered = NUMBERING[mode](data, stations) if mode in NUMBERING else None
-    if not numbered:
-        return [], 0
+    if not numbered or min(number for number, _ in numbered) < 1:
+        return [], 0  # There is no channel 0, so this reading is wrong.
     rows, unknown = [], 0
     for number, station in sorted(numbered):
         channel = stations.get(station)
-        if not channel or not 1 <= number <= 9999:
+        if not channel or number > 9999:
             unknown += 1  # Keep the gap: the other numbers must stay correct.
             continue
         quality = channel.get("quality") if channel.get("quality") in ("HD", "UHD", "4K", "SD") else None
