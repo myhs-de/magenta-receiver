@@ -406,7 +406,10 @@ async def async_setup_entry(hass,entry):
             # whether it is e.g. RTL HD or RTL UHD. Not a failed action.
             if confirmation=="verified" or (confirmation=="ambiguous" and elapsed>=DIGIT_PAUSE):return
             if elapsed>=TUNE_TIMEOUT:
-                raise HomeAssistantError("Senderwechsel nicht bestätigt. Bitte den TV und die Kanalnummer prüfen.")
+                shown=(live.data or {}).get("sender") or "keinen Sender"
+                raise HomeAssistantError(
+                    f"Senderwechsel nicht bestätigt: Nummer {row['number']} sollte „{row['name']}“ sein, "
+                    f"die Box meldet „{shown}“. Stimmt die Reihenfolge der Senderliste mit der Box überein?")
 
     async def zap(direction):
         next_action()

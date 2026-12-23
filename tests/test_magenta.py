@@ -71,7 +71,7 @@ async def _later(action, delay):
 async def test_wrong_channel_is_reported(hass, entry, box, monkeypatch):
     monkeypatch.setattr("custom_components.magenta_one_epg.TUNE_TIMEOUT", 1)
     monkeypatch.setattr(box, "key", lambda name: None)
-    with pytest.raises(HomeAssistantError, match="nicht bestätigt"):
+    with pytest.raises(HomeAssistantError, match="Nummer 2 sollte „ZDF“ sein, die Box meldet „Das Erste“"):
         await call(hass, "select_source", source="2 - ZDF HD")
 
 
