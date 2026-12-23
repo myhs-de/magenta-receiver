@@ -12,11 +12,11 @@ import threading
 import time
 from urllib.parse import urlsplit,urljoin
 from weakref import WeakValueDictionary
-from .const import USER_AGENT
+from .const import USER_AGENT, reachable_image
 
 MAX_IMAGE=3*1024*1024
 MAX_CACHE=16*1024*1024
-MAX_ENTRIES=120  # Programme previews and logos are small; MAX_CACHE limits the memory.
+MAX_ENTRIES=300  # Programme previews and logos are small; MAX_CACHE limits the memory.
 UTC=timezone.utc
 
 def _public_url(url):
@@ -58,6 +58,7 @@ def _ssl_context():return ssl.create_default_context()
 def download_public_image(url):
     """Pin the connection to a validated public address, including redirects.
     No credentials or proxy environment variables are used; cap the read."""
+    url=reachable_image(url,960,540) if _public_url(url) else url
     for _ in range(3):
         p=_public_url(url)
         if not p:return None

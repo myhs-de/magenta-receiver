@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from urllib.request import urlopen, Request
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
+from .const import reachable_image
 import gzip
 import json
 import re
@@ -117,7 +118,7 @@ def station_logo(station):
     for key in ("stationLogoColored","stationLogo"):
         url=images[key].get("url") if isinstance(images.get(key),dict) else None
         parsed=urlparse(str(url or ""))
-        if parsed.scheme=="https" and (parsed.hostname or "").endswith(LOGO_HOSTS):return url
+        if parsed.scheme=="https" and (parsed.hostname or "").endswith(LOGO_HOSTS):return reachable_image(url,240,96)
     return None
 
 def directory_channels(channels):

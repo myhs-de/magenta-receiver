@@ -28,7 +28,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import (DOMAIN, CONF_ADB, CONF_CONTROL, CONF_HOST, CONF_PORT, instance_name, option,
     CONF_POLL, CONF_EPG_POLL, CONF_APP_POLL, CONF_ARTWORK, CONF_FAVORITES_FILE,
     DEFAULT_POLL, DEFAULT_EPG_POLL, DEFAULT_APP_POLL, CONF_STANDBY_POLL, DEFAULT_STANDBY_POLL, CONF_FAVORITES_PATH,
-    CONF_KEY_ID, CONF_SERIAL, CONF_MACS, CONF_AUTO_CHANNELS)
+    IMAGE_STORAGE, CONF_KEY_ID, CONF_SERIAL, CONF_MACS, CONF_AUTO_CHANNELS)
 from .direct_adb import (DirectADB, control_command, STATUS_COMMAND, parse_status, is_unreachable, default_key_id)
 from .apps import APP_QUERY, MAGENTA_PACKAGE, KNOWN, SYSTEM_PREFIXES, parse_apps, launch_command
 from .play_catalog import PlayCatalog, catalog_options, fallback_logo
@@ -172,7 +172,7 @@ async def async_setup_entry(hass,entry):
     if not shared.saved_logos:
         known=await logo_store.async_load()
         if isinstance(known,dict):
-            shared.saved_logos={k:v for k,v in known.items() if isinstance(v,str) and v.startswith("https://")}
+            shared.saved_logos={k:v for k,v in known.items() if isinstance(v,str) and v.startswith("https://") and IMAGE_STORAGE not in v.split("?")[0]}
     account=await get_account(hass)
     @callback
     def apply_account():
@@ -183,6 +183,14 @@ async def async_setup_entry(hass,entry):
         favorites.async_set_updated_data(base_favorites)
     apply_account()
     entry.async_on_unload(async_dispatcher_connect(hass,SIGNAL_FAVORITES,apply_account))
+    async def preload_logos():
+        """Fetch the logos of the favourites once, so that tuning shows them at once."""
+        if HAS_LOGOS:return
+        urls={shared.logo(channel_identity(row["name"]),channel_identity) for row in (favorites.data or {}).get("channels",[])}
+        limit=asyncio.Semaphore(3)
+        async def load(url):
+            async with limit:await hass.async_add_executor_job(image_cache.get,url)
+        await asyncio.gather(*(load(url) for url in urls if url))
     async def refresh_account(manual=False):
         await account.refresh(lambda:shared.directory(hass,datetime.now(timezone.utc)),manual)
     @callback
@@ -775,6 +783,7 @@ async def async_setup_entry(hass,entry):
         request_refresh_debouncer=Debouncer(hass,_LOGGER,cooldown=0.5,immediate=True))
     async def bundesliga_update():
         await load_directory()
+        entry.async_create_background_task(hass,preload_logos(),"MagentaTV station logos")
         return await shared.bundesliga(hass,datetime.now(timezone.utc))
     bundesliga=DataUpdateCoordinator(hass,_LOGGER,config_entry=entry,name="MagentaTV Bundesliga",
         update_method=bundesliga_update,always_update=False,update_interval=timedelta(minutes=15))

@@ -7,6 +7,7 @@ from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
+from custom_components.magenta_one_epg.const import reachable_image
 from custom_components.magenta_one_epg.direct_adb import NotAuthorized, parse_identity
 from custom_components.magenta_one_epg.programme_cache import ProgrammeImageCache
 
@@ -43,7 +44,7 @@ async def test_automatic_channels_programme_and_image(hass, entry):
     assert state.attributes["epg_bild_quelle"] == "MagentaTV"
     player = hass.data["media_player"].get_entity(PLAYER)
     assert await player.async_get_media_image() == (PNG, "image/png")
-    assert player.station_logo("ZDF").endswith("/2.png")
+    assert player.station_logo("ZDF").endswith("%2F2.png")
 
 
 async def test_select_source(hass, entry, box):
@@ -271,7 +272,7 @@ async def test_missing_file_keeps_last_favourites(hass, favorites, entry):
 async def test_standard_list_is_never_used_silently(hass, entry):
     assert not sources(hass)
     # Logos from the directory still work.
-    assert hass.data["media_player"].get_entity(PLAYER).station_logo("ZDF").endswith("/2.png")
+    assert hass.data["media_player"].get_entity(PLAYER).station_logo("ZDF").endswith("%2F2.png")
 
 
 async def test_announced_images_are_always_delivered(hass, entry, box, monkeypatch, hass_client_no_auth):
@@ -299,6 +300,29 @@ async def test_announced_images_are_always_delivered(hass, entry, box, monkeypat
         assert data != PNG and data.startswith(b"\x89PNG")
 
 
+async def test_replacement_does_not_block_the_real_picture(hass, entry, monkeypatch):
+    player = hass.data["media_player"].get_entity(PLAYER)
+    first = hass.states.get(PLAYER).attributes["entity_picture"]
+    cache = hass.data[DOMAIN + "_programme_images"]
+    with monkeypatch.context() as broken:
+        broken.setattr(cache, "get", lambda url: (None, None))
+        assert (await player.async_get_media_image())[0] != PNG
+        # Browsers cache per address for an hour: the next try needs a new one.
+        second = hass.states.get(PLAYER).attributes["entity_picture"]
+        assert second != first
+        await player.async_get_media_image()  # no endless loop of new addresses
+        assert hass.states.get(PLAYER).attributes["entity_picture"] == second
+    assert await player.async_get_media_image() == (PNG, "image/png")
+
+
+async def test_logos_use_reachable_service_and_are_preloaded(hass, entry):
+    url = hass.data["media_player"].get_entity(PLAYER).station_logo("NITRO")
+    assert url.startswith("https://ngiss.t-online.de/iss?")
+    assert "dt-image-storage.broadpeak-vcdn.com%2F12.png" in url
+    assert url in hass.data[DOMAIN + "_programme_images"].cache
+    assert reachable_image("https://img.example.com/a.jpg", 1, 1) == "https://img.example.com/a.jpg"
+
+
 async def test_missing_logo_file_uses_directory_logo(hass, entry, monkeypatch):
     player = hass.data["media_player"].get_entity(PLAYER)
     assert await player._station_image("ZDF", 99999) == (PNG, "image/png")
@@ -311,7 +335,7 @@ async def test_station_logo_instead_of_app_logo_while_tuning(hass, entry, box, m
     tuning = hass.async_create_task(call(hass, "select_source", source="2 - ZDF HD"))
     await asyncio.sleep(0.05)
     # Shown at once, long before the receiver confirms the channel.
-    assert player.media_image_url.endswith("/2.png")
+    assert player.media_image_url.endswith("%2F2.png")
     assert await player.async_get_media_image() == (PNG, "image/png")
     await tuning
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -321,7 +345,7 @@ async def test_station_logo_instead_of_app_logo_while_tuning(hass, entry, box, m
     box.silent = True
     await poll(hass, entry)
     assert player.media_channel is None
-    assert player.media_image_url.endswith("/2.png")
+    assert player.media_image_url.endswith("%2F2.png")
     # ... but the MagentaTV menu gets its own logo after a while.
     monkeypatch.setattr("custom_components.magenta_one_epg.STATION_GAP", 0)
     assert player.media_image_url == player.current_app_logo
@@ -336,4 +360,4 @@ async def test_logos_survive_restart_without_directory(hass, entry, monkeypatch)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     player = hass.data["media_player"].get_entity(PLAYER)
-    assert player.media_image_url.endswith("/1.png")
+    assert player.media_image_url.endswith("%2F1.png")

@@ -120,3 +120,6 @@ No more "?" instead of a picture: every announced image is answered with the pro
 
 ## 0.8.5
 While changing channels, the logo of the selected station is shown at once instead of the MagentaTV logo. Logo addresses are kept across restarts.
+
+## 0.8.6
+Station logos are loaded through Telekom's image service, because the storage named in the channel directory does not answer directly. The favourites' logos are fetched once after a start. If a picture is missing, a neutral TV symbol is shown instead of the Telekom logo.

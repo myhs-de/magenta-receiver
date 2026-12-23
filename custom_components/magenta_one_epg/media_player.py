@@ -1,6 +1,7 @@
 """A combined media player, based on live ADB metadata and EPG."""
 from datetime import datetime, timezone
 import hashlib
+import time
 from pathlib import Path
 from .web_favorites import WEB_FAVORITES, HAS_LOGOS, LOGO_DIR
 from .apps import parse_apps, MAGENTA_PACKAGE
@@ -42,7 +43,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         self._attr_name=instance_name(entry)
         self.epg=data["epg"];self.control=data["control"];self.favorites=data["favorites"]; self.tune=data["tune"];self.zap=data["zap"];self.station_logo=data["station_logo"]
         self.pending_station=data["pending_station"]
-        self._memo={};self._previews={};self._icon=None
+        self._memo={};self._previews={};self._replaced={};self._icon=None
         self.direct=bool(data.get("direct")); self.device_command=data["device_command"]; self.app_command=data["app_command"]
         self.key_command=data["key_command"]
         self.catalog=data.get("catalog")
@@ -206,10 +207,24 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
     async def async_get_media_image(self):
         """Never answer an announced image with an error: browsers show a "?"."""
         data,mime=await self._find_media_image()
-        return (data,mime) if data else await self._placeholder()
+        if data:return data,mime
+        # Browsers keep a picture for an hour per address. A replacement must
+        # not block the real one, so the address changes for the next attempt.
+        url,stamp=self.media_image_url,time.monotonic()
+        count,last=self._replaced.get(url,(0,None))
+        if last is None or stamp-last>180:
+            self._replaced[url]=(count+1,stamp)
+            while len(self._replaced)>100:self._replaced.pop(next(iter(self._replaced)))
+            self.async_write_ha_state()
+        return await self._placeholder()
+    @property
+    def media_image_hash(self):
+        value=super().media_image_hash
+        count=self._replaced.get(self.media_image_url,(0,None))[0] if value else 0
+        return f"{value}-{count}" if count else value
     async def _placeholder(self):
         if self._icon is None:
-            try:self._icon=await self.hass.async_add_executor_job((Path(__file__).parent/"brand"/"icon.png").read_bytes)
+            try:self._icon=await self.hass.async_add_executor_job((Path(__file__).parent/"images"/"tv.png").read_bytes)
             except OSError:return None,None
         return self._icon,"image/png"
     async def _cached_image(self,url):

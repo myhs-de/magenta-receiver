@@ -1,3 +1,5 @@
+from urllib.parse import urlencode, urlsplit
+
 DOMAIN = "magenta_one_epg"
 CONF_ADB = "adb_entity"
 CONF_CONTROL = "control_entity"
@@ -15,6 +17,9 @@ CONF_HOST = "host"
 CONF_KEY_ID = "adb_key"
 CONF_SERIAL = "serial"
 CONF_MACS = "macs"
+# Telekom's image storage only answers through its public image service.
+IMAGE_STORAGE = "dt-image-storage.broadpeak-vcdn.com"
+IMAGE_SERVICE = "https://ngiss.t-online.de/iss?"
 USER_AGENT = "MagentaTV-HomeAssistant"
 CONF_PORT = "port"
 
@@ -39,3 +44,12 @@ def reachable(data,live):
     """Off counts as available, so that the receiver can be turned on."""
     live=live or {}
     return not data.get("direct") or bool(live.get("connected")) or live.get("playback")=="off"
+
+
+def reachable_image(url, width, height):
+    """Translate an address of the closed image storage; leave others alone."""
+    parts = urlsplit(url)
+    if parts.hostname != IMAGE_STORAGE:
+        return url
+    return IMAGE_SERVICE + urlencode({"client": "ftp22", "ar": "keep", "out": "png",
+                                      "x": width, "y": height, "src": url})
