@@ -26,8 +26,8 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Repository description and topics are set on GitHub, not in the code.
-          ignore: brands description topics
+          # Description, topics and license are the owner's decision on GitHub.
+          ignore: brands description topics license
 
   tests:
     name: Tests
