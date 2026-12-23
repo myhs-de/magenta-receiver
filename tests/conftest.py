@@ -24,6 +24,7 @@ class FakeBox:
         self.app = PACKAGE
         self.volume = 5
         self.muted = False
+        self.silent = False  # live TV without channel data, as while tuning
         self.error = None  # raised on every connect and command
         self.fail_next = 0
         self.authorized = True
@@ -69,7 +70,7 @@ class FakeBox:
         if compact and not self.grep_works:
             power = audio = ""
         media = "MEDIA SESSION SERVICE (dumpsys media_session)\n"
-        if self.app == PACKAGE:
+        if self.app == PACKAGE and not self.silent:
             media += (
                 f"  Media button session is {PACKAGE}/PlayerLtvService (userId=0)\n"
                 f"    PlayerLtvService {PACKAGE}/PlayerLtvService (userId=0)\n"

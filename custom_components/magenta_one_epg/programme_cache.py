@@ -160,6 +160,7 @@ class SharedEPG:
         # Both boxes reuse the completed artwork decision, not just raw schedules.
         self.resolved_cache=OrderedDict()
         self._logos=(None,{})
+        self.saved_logos={}  # From the last run, until the directory is loaded.
     def _lock(self,*key):
         lock=self.locks.get(key)
         if lock is None:lock=self.locks[key]=asyncio.Lock()
@@ -172,7 +173,10 @@ class SharedEPG:
             for channel in channels:
                 if channel.get("logo"):logos.setdefault(identify(channel["name"]),channel["logo"])
             self._logos=(channels,logos)
-        return self._logos[1].get(identity) if identity else None
+        return (self._logos[1].get(identity) or self.saved_logos.get(identity)) if identity else None
+    def all_logos(self,identify):
+        self.logo("",identify)
+        return self._logos[1]
     @staticmethod
     def _put(cache,key,value,limit):
         cache[key]=value;cache.move_to_end(key)

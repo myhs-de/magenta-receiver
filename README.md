@@ -117,3 +117,6 @@ More possible orders for the account favourites: repeated positions, the persona
 
 ## 0.8.4
 No more "?" instead of a picture: every announced image is answered with the programme image, the station logo or, as a last resort, the integration icon. Guide previews are loaded through Home Assistant instead of directly from other servers.
+
+## 0.8.5
+While changing channels, the logo of the selected station is shown at once instead of the MagentaTV logo. Logo addresses are kept across restarts.

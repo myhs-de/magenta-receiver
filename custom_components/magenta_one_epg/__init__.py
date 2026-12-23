@@ -47,6 +47,9 @@ DIGIT_PAUSE=2.5
 TUNE_TIMEOUT=8
 # Short network hiccups keep the last state instead of flickering.
 TOLERATED_FAILURES=2
+# While tuning, the receiver reports no channel for a moment. Until then the
+# station logo stays instead of the logo of the MagentaTV app.
+STATION_GAP=12
 
 async def async_setup(hass,config):
     from homeassistant.components.http import StaticPathConfig
@@ -165,6 +168,11 @@ async def async_setup_entry(hass,entry):
         if isinstance(known,dict) and known.get("channels"):
             base_favorites=automatic_favorites(known["channels"])
             favorites.async_set_updated_data(base_favorites)
+    logo_store=Store(hass,1,f"{DOMAIN}.station_logos")
+    if not shared.saved_logos:
+        known=await logo_store.async_load()
+        if isinstance(known,dict):
+            shared.saved_logos={k:v for k,v in known.items() if isinstance(v,str) and v.startswith("https://")}
     account=await get_account(hass)
     @callback
     def apply_account():
@@ -189,6 +197,11 @@ async def async_setup_entry(hass,entry):
         except Exception as exc:
             _LOGGER.debug("MagentaTV-Senderverzeichnis nicht verfügbar: %s",type(exc).__name__)
             return
+        logos=shared.all_logos(channel_identity)
+        if logos and logos!=shared.saved_logos:
+            shared.saved_logos=dict(logos)
+            await logo_store.async_save(shared.saved_logos)
+            live.async_update_listeners()
         automatic=base_favorites["quelle"] in (None,"MagentaTV-Senderverzeichnis")
         if not use_directory or not rows or not automatic or rows==base_favorites["channels"]:return
         replace=favorites.data is base_favorites or not (favorites.data or {}).get("channels")
@@ -364,10 +377,31 @@ async def async_setup_entry(hass,entry):
         if isinstance(reply,str) and ("Error:" in reply or "Exception" in reply):
             raise HomeAssistantError("Android hat den Tastenbefehl abgelehnt")
 
+    tuning=None
+    last_station=(None,0.0)
+    def pending_station():
+        """(name, number) to show while the receiver itself reports nothing."""
+        if tuning:return tuning[1]
+        state=live.data or {}
+        if (not state.get("sender") and state.get("app_id")==MAGENTA_PACKAGE and state.get("playback")!="off"
+                and last_station[0] and time.monotonic()-last_station[1]<STATION_GAP):
+            return last_station[0],None
+        return None
+
     async def tune(row,label):
         """Select a channel. A newer selection silently replaces this one."""
-        nonlocal last_digits
+        nonlocal tuning
         action=next_action()
+        tuning=(action,(row["name"],row["number"]))
+        live.async_update_listeners()
+        try:await select_channel(action,row,label)
+        finally:
+            if tuning and tuning[0]==action:
+                tuning=None
+                live.async_update_listeners()
+
+    async def select_channel(action,row,label):
+        nonlocal last_digits
         if direct and (live.data or {}).get("playback")=="off":
             await device_command("turn_on")
             await live.async_refresh()
@@ -543,6 +577,11 @@ async def async_setup_entry(hass,entry):
         elif state=="unknown":seconds=max(seconds,15)
         live.update_interval=timedelta(seconds=seconds)
     async def adb_update():
+        nonlocal last_station
+        result=await read_status()
+        if result and result.get("sender"):last_station=(result["sender"],time.monotonic())
+        return result
+    async def read_status():
         nonlocal failures,retry_after
         # Repairs still age while the coordinator suppresses identical updates.
         health_tick()
@@ -745,7 +784,7 @@ async def async_setup_entry(hass,entry):
     await live.async_config_entry_first_refresh()
     # Initial EPG values set immediately; real network refresh after platforms loaded.
     epg.async_set_updated_data({"current":{}})
-    data={"refresh_account":refresh_account,"tune":tune,"zap":zap,"bundesliga":bundesliga,"station_logo":station_logo,"image_cache":image_cache,"icons":icons,"guide":guide,"live":live,"epg":epg,"catalog":catalog,"adb":adb_id,"control":control_id,"favorites":favorites,"key_command":key_command,"device_command":device_command,"app_command":app_command,"direct":direct,"watch_next_probe":watch_next_probe,"inspect_intents":inspect_intents,"test_channels":test_channels}
+    data={"pending_station":pending_station,"refresh_account":refresh_account,"tune":tune,"zap":zap,"bundesliga":bundesliga,"station_logo":station_logo,"image_cache":image_cache,"icons":icons,"guide":guide,"live":live,"epg":epg,"catalog":catalog,"adb":adb_id,"control":control_id,"favorites":favorites,"key_command":key_command,"device_command":device_command,"app_command":app_command,"direct":direct,"watch_next_probe":watch_next_probe,"inspect_intents":inspect_intents,"test_channels":test_channels}
     hass.data.setdefault(DOMAIN,{})[entry.entry_id]=data
     # Remove only this entry's obsolete import button from the registry.
     registry=er.async_get(hass)
@@ -758,13 +797,26 @@ async def async_setup_entry(hass,entry):
     await hass.config_entries.async_forward_entry_setups(entry,PLATFORMS)
     previous=watched()
     previous_packages=catalog_packages()
+    gap_timer=None
+    def cancel_gap():
+        nonlocal gap_timer
+        if gap_timer:gap_timer();gap_timer=None
+    entry.async_on_unload(cancel_gap)
+    @callback
+    def end_gap(_now):
+        nonlocal gap_timer
+        gap_timer=None
+        live.async_update_listeners()
     def changed():
-        nonlocal previous,previous_packages
+        nonlocal previous,previous_packages,gap_timer
         packages=catalog_packages()
         if packages!=previous_packages:
             previous_packages=packages
             entry.async_create_background_task(hass,catalog.async_request_refresh(),"MagentaTV app catalog change")
         current=watched()
+        if previous[0] and not current[0]:
+            cancel_gap()
+            gap_timer=async_call_later(hass,STATION_GAP+0.5,end_gap)
         if current!=previous:
             previous=current
             entry.async_create_background_task(hass,epg.async_request_refresh(),"MagentaTV One sender change")

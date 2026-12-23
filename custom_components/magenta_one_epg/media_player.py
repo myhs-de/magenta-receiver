@@ -41,6 +41,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         self._attr_unique_id=entry.entry_id+"_player"
         self._attr_name=instance_name(entry)
         self.epg=data["epg"];self.control=data["control"];self.favorites=data["favorites"]; self.tune=data["tune"];self.zap=data["zap"];self.station_logo=data["station_logo"]
+        self.pending_station=data["pending_station"]
         self._memo={};self._previews={};self._icon=None
         self.direct=bool(data.get("direct")); self.device_command=data["device_command"]; self.app_command=data["app_command"]
         self.key_command=data["key_command"]
@@ -193,10 +194,15 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         except (KeyError,ValueError,TypeError):return {}
     @property
     def media_image_url(self):
+        if pending:=self.pending_station():
+            name,number=pending
+            if number:=self.station_logo_number(name,number):return ASSET_BASE+f"/stations/{number}.png"
+            if logo:=self.station_logo(name):return logo
         if image:=self.now_programme.get("image") or self.tv_image.get("image") or self.app_artwork.get("image"):return image
         if number:=self.logo_number:return ASSET_BASE+f"/stations/{number}.png"
         if not self.media_channel:return self.current_app_logo
-        return self.station_logo(self.live.get("sender"))
+        # The favourites sometimes spell a station differently than the receiver.
+        return self.station_logo(self.live.get("sender")) or self.station_logo(self.media_channel)
     async def async_get_media_image(self):
         """Never answer an announced image with an error: browsers show a "?"."""
         data,mime=await self._find_media_image()
@@ -232,6 +238,9 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
             data,mime=await self._station_image(row.get("name"),self.station_logo_number(name,row.get("number")))
         return (data,mime) if data else await self._placeholder()
     async def _find_media_image(self):
+        if pending:=self.pending_station():
+            data,mime=await self._station_image(pending[0],self.station_logo_number(*pending))
+            if data:return data,mime
         # HA's external image downloader cannot fetch a relative path:
         # read local app artwork directly, without an HTTP loopback request.
         logo=self.current_app_logo if not self.media_channel else None
@@ -254,7 +263,9 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
             except Exception:
                 pass
         number=self.logo_number
-        if self.media_channel:return await self._station_image(self.live.get("sender"),number)
+        if self.media_channel:
+            sender=self.live.get("sender")
+            return await self._station_image(sender if self.station_logo(sender) else self.media_channel,number)
         if number is None:
             # If a series poster failed, still try the fixed official app icon.
             logo=self.current_app_logo if not self.media_channel else None
