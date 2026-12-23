@@ -12,13 +12,13 @@
       }
     },
     "error": {
-      "invalid_entities": "Select two different existing entities.",
-      "already_used": "An entity is already assigned to another MagentaTV receiver.",
+      "already_used": "This receiver is already configured.",
       "duplicate_name": "This player name is already in use.",
       "invalid_name": "Enter a name.",
       "invalid_host": "Enter a valid local IPv4 address.",
       "not_magenta": "The MagentaTV app was not found.",
-      "cannot_connect": "ADB connection failed. Check address, port, debugging and approve the TV prompt, then retry."
+      "cannot_connect": "ADB connection failed. Check address, port, debugging and approve the TV prompt, then retry.",
+      "not_authorized": "Approve the debugging prompt on the TV with \"Always allow\" and try again."
     },
     "abort": {
       "already_configured": "This MagentaTV One is already configured.",
@@ -29,33 +29,34 @@
   "options": {
     "step": {
       "init": {
-        "title": "MagentaTV – Einstellungen",
+        "title": "MagentaTV settings",
         "description": "Changes reload this receiver only. Optionally select a complete per-box favourites JSON. TVmaze receives only the programme title.",
         "data": {
-          "host": "IP-Adresse der Box",
-          "port": "ADB-Port",
-          "poll_seconds": "Statusintervall (Sekunden)",
-          "epg_minutes": "EPG-Intervall (Minuten)",
-          "app_minutes": "App-Liste (Minuten)",
-          "extra_artwork": "TVmaze-Serienbilder als Ersatz zulassen",
-          "favorites_file": "Lokale Favoritendatei automatisch übernehmen",
+          "host": "Receiver IP address",
+          "port": "ADB port",
+          "poll_seconds": "Status interval (seconds)",
+          "epg_minutes": "Programme guide interval (minutes)",
+          "app_minutes": "App list interval (minutes)",
+          "extra_artwork": "Allow TVmaze series images as fallback",
+          "favorites_file": "Use the local favourites file",
           "standby_seconds": "Standby polling interval (seconds)",
           "favorites_path": "Favourites file (filename in /config)"
         }
       }
     },
     "error": {
-      "invalid_host": "Ungültige lokale IPv4-Adresse",
-      "already_used": "Box ist bereits eingerichtet",
-      "not_magenta": "Keine MagentaTV-App gefunden",
-      "cannot_connect": "ADB-Verbindung fehlgeschlagen",
-      "invalid_favorites_path": "Use a JSON filename in /config without subdirectories."
+      "invalid_host": "Invalid local IPv4 address",
+      "already_used": "This receiver is already configured",
+      "not_magenta": "MagentaTV app not found",
+      "cannot_connect": "ADB connection failed",
+      "invalid_favorites_path": "Use a JSON filename in /config without subdirectories.",
+      "not_authorized": "Approve the debugging prompt on the TV with \"Always allow\" and try again."
     }
   },
   "issues": {
     "connection": {
       "title": "MagentaTV: connection interrupted",
-      "description": "{name}: ADB has been unavailable for at least five minutes. Check power, IP and debugging. Reconnection is automatic."
+      "description": "{name}: The receiver responds, but ADB has failed for at least five minutes. Check that debugging is enabled and approve the prompt on the TV with \"Always allow\"."
     },
     "epg": {
       "title": "MagentaTV: programme guide unavailable",
@@ -64,6 +65,40 @@
     "favorites": {
       "title": "MagentaTV: favourites file invalid",
       "description": "{name}: The local favourites file is missing or invalid. The last valid list is retained."
+    },
+    "unreachable": {
+      "title": "MagentaTV: receiver unreachable for a day",
+      "description": "{name}: The receiver has not been reachable for 24 hours. If it is on, check the IP address in the integration options. If it is off on purpose, ignore this notice."
+    }
+  },
+  "services": {
+    "test_channels": {
+      "name": "Test channels",
+      "description": "Tunes several channels of the list one after another and reports what the receiver shows. This really changes channels.",
+      "fields": {
+        "entity_id": {
+          "name": "Player",
+          "description": "MagentaTV media player currently showing live TV."
+        },
+        "start": {
+          "name": "Start position",
+          "description": "Position in the channel list."
+        },
+        "count": {
+          "name": "Count",
+          "description": "Number of channels to test."
+        }
+      }
+    },
+    "inspect_intents": {
+      "name": "Inspect MagentaTV app",
+      "description": "Reads technical hints about the MagentaTV app without changing anything.",
+      "fields": {
+        "entity_id": {
+          "name": "Player",
+          "description": "MagentaTV media player."
+        }
+      }
     }
   }
 }

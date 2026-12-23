@@ -1,6 +1,7 @@
 """Optional series artwork from TVmaze (CC BY-SA, attribution in player)."""
 from datetime import datetime,timedelta,timezone
 from urllib.request import urlopen,Request
+from .const import USER_AGENT
 from urllib.parse import urlencode,urlparse
 import json,re,threading
 UTC=timezone.utc
@@ -40,7 +41,7 @@ class SeriesArtwork:
             cached=self.cache.get(key)
             if cached and now-cached[0]<(timedelta(minutes=3) if len(cached)>2 else timedelta(hours=24)):return cached[1]
             try:
-                req=Request("https://api.tvmaze.com/search/shows?"+urlencode({"q":title}),headers={"User-Agent":"MagentaTV-HA/0.6.6","Accept":"application/json"})
+                req=Request("https://api.tvmaze.com/search/shows?"+urlencode({"q":title}),headers={"User-Agent":USER_AGENT,"Accept":"application/json"})
                 with urlopen(req,timeout=5) as reply:
                     rows=json.loads(reply.read(512*1024))
                 found=select_image(rows,title,subtitle)
@@ -74,7 +75,7 @@ class SeriesArtwork:
             found=None;error=False
             try:
                 def read(url,limit):
-                    req=Request(url,headers={"User-Agent":"MagentaTV-HA/0.6.6","Accept":"application/json"})
+                    req=Request(url,headers={"User-Agent":USER_AGENT,"Accept":"application/json"})
                     with urlopen(req,timeout=5) as reply:data=reply.read(limit+1)
                     if len(data)>limit:raise ValueError("Too large")
                     return json.loads(data)

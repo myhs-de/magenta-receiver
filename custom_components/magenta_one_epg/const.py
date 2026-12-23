@@ -12,6 +12,10 @@ def instance_label(entry, legacy, suffix):
     return legacy if entry.data.get(CONF_PRIMARY, True) else f"{instance_name(entry)} {suffix}"
 
 CONF_HOST = "host"
+CONF_KEY_ID = "adb_key"
+CONF_SERIAL = "serial"
+CONF_MACS = "macs"
+USER_AGENT = "MagentaTV-HomeAssistant"
 CONF_PORT = "port"
 
 CONF_POLL = "poll_seconds"
@@ -29,3 +33,8 @@ def option(entry,key,default):
 CONF_STANDBY_POLL = "standby_seconds"
 DEFAULT_STANDBY_POLL = 30
 CONF_FAVORITES_PATH = "favorites_path"
+
+def reachable(data,live):
+    """Off counts as available, so that the receiver can be turned on."""
+    live=live or {}
+    return not data.get("direct") or bool(live.get("connected")) or live.get("playback")=="off"

@@ -6,12 +6,13 @@ from datetime import datetime,timedelta,timezone
 import asyncio
 import http.client
 import ipaddress
-import re
 import socket
 import ssl
 import threading
 import time
 from urllib.parse import urlsplit,urljoin
+from weakref import WeakValueDictionary
+from .const import USER_AGENT
 
 MAX_IMAGE=3*1024*1024
 MAX_CACHE=16*1024*1024
@@ -77,7 +78,7 @@ def download_public_image(url):
         try:
             path=p.path or "/"
             if p.query:path+="?"+p.query
-            conn.request("GET",path,headers={"User-Agent":"MagentaTV-HA/0.6.6","Accept":"image/*","Accept-Encoding":"identity"})
+            conn.request("GET",path,headers={"User-Agent":USER_AGENT,"Accept":"image/*","Accept-Encoding":"identity"})
             response=conn.getresponse()
             if response.status in (301,302,303,307,308):
                 location=response.getheader("Location")
@@ -93,36 +94,54 @@ def download_public_image(url):
         finally:conn.close()
     return None
 
+class _Download:
+    def __init__(self):self.lock=threading.Lock()
+
 class ProgrammeImageCache:
     def __init__(self,fetch=None,max_bytes=MAX_CACHE,max_entries=MAX_ENTRIES):
         self.fetch=fetch or download_public_image
         self.max_bytes=max_bytes;self.max_entries=max_entries
         self.cache=OrderedDict();self.failures=OrderedDict();self.bytes=0
         self.lock=threading.RLock()
+        self.downloads=WeakValueDictionary()
     def _drop(self,url):
         item=self.cache.pop(url,None)
         if item:self.bytes-=len(item[1])
-    def get(self,url):
-        if not _public_url(url):return None,None
+    def _cached(self,url):
+        """(found, data, mime); a slow download must never block other images."""
         with self.lock:
             stamp=time.monotonic()
             hit=self.cache.get(url)
             if hit and stamp-hit[0]<24*3600:
-                self.cache.move_to_end(url);return hit[1],hit[2]
+                self.cache.move_to_end(url);return True,hit[1],hit[2]
             if self.failures.get(url,0)>stamp:
-                return (hit[1],hit[2]) if hit else (None,None)
+                return (True,hit[1],hit[2]) if hit else (True,None,None)
+            return False,None,None
+    def get(self,url):
+        if not _public_url(url):return None,None
+        found,data,mime=self._cached(url)
+        if found:return data,mime
+        with self.lock:
+            download=self.downloads.get(url)
+            if download is None:download=self.downloads[url]=_Download()
+        with download.lock:
+            found,data,mime=self._cached(url)
+            if found:return data,mime
             try:data=self.fetch(url);mime=image_mime(data)
             except Exception:data=mime=None
-            if not mime or len(data)>self.max_bytes:
-                self.failures[url]=stamp+180
-                while len(self.failures)>128:self.failures.popitem(last=False)
-                return (hit[1],hit[2]) if hit else (None,None)
-            self.failures.pop(url,None)
-            self._drop(url)
-            self.cache[url]=(stamp,data,mime);self.bytes+=len(data)
-            while len(self.cache)>self.max_entries or self.bytes>self.max_bytes:
-                self._drop(next(iter(self.cache)))
-            return data,mime
+            with self.lock:
+                stamp=time.monotonic()
+                if not mime or len(data)>self.max_bytes:
+                    self.failures[url]=stamp+180
+                    while len(self.failures)>128:self.failures.popitem(last=False)
+                    hit=self.cache.get(url)
+                    return (hit[1],hit[2]) if hit else (None,None)
+                self.failures.pop(url,None)
+                self._drop(url)
+                self.cache[url]=(stamp,data,mime);self.bytes+=len(data)
+                while len(self.cache)>self.max_entries or self.bytes>self.max_bytes:
+                    self._drop(next(iter(self.cache)))
+                return data,mime
     def valid(self,url):
         return bool(self.get(url)[0])
 
@@ -134,10 +153,26 @@ def active_programme(p,now):
 class SharedEPG:
     """A single client and raw in-memory cache shared across all receivers."""
     def __init__(self,client):
-        self.client=client;self.lock=asyncio.Lock()
+        self.client=client
+        # One lock per request: a slow channel must not delay the other ones.
+        self.locks=WeakValueDictionary()
         self.current_cache=OrderedDict();self.guide_cache=OrderedDict();self.bundesliga_cache=None
         # Both boxes reuse the completed artwork decision, not just raw schedules.
-        self.resolved_cache=OrderedDict();self.resolve_lock=asyncio.Lock()
+        self.resolved_cache=OrderedDict()
+        self._logos=(None,{})
+    def _lock(self,*key):
+        lock=self.locks.get(key)
+        if lock is None:lock=self.locks[key]=asyncio.Lock()
+        return lock
+    def logo(self,identity,identify):
+        """Official station logo from the already loaded channel directory."""
+        channels=self.client.channels
+        if self._logos[0] is not channels:
+            logos={}
+            for channel in channels:
+                if channel.get("logo"):logos.setdefault(identify(channel["name"]),channel["logo"])
+            self._logos=(channels,logos)
+        return self._logos[1].get(identity) if identity else None
     @staticmethod
     def _put(cache,key,value,limit):
         cache[key]=value;cache.move_to_end(key)
@@ -145,7 +180,8 @@ class SharedEPG:
     async def current(self,hass,sender,now,live_title=None):
         if not sender:return {"sender":None,"status":"kein_live_tv"}
         key=(sender.casefold(),str(live_title or "").casefold())
-        async with self.lock:
+        lock=self._lock("current",key)
+        async with lock:
             hit=self.current_cache.get(key)
             if hit:
                 age=now-hit[0]
@@ -157,7 +193,8 @@ class SharedEPG:
             return result
     async def guide(self,hass,sender,now):
         key=sender.casefold()
-        async with self.lock:
+        lock=self._lock("guide",key)
+        async with lock:
             hit=self.guide_cache.get(key)
             if hit and now-hit[0]<timedelta(minutes=5):
                 self.guide_cache.move_to_end(key)
@@ -167,9 +204,15 @@ class SharedEPG:
             self._put(self.guide_cache,key,(now,deepcopy(rows)),16)
             return rows
     async def bundesliga(self,hass,now):
-        async with self.lock:
+        lock=self._lock("bundesliga")
+        async with lock:
             hit=self.bundesliga_cache
-            if hit and now-hit[0]<timedelta(minutes=15):return deepcopy(hit[1])
+            if hit and now-hit[0]<timedelta(minutes=14):return deepcopy(hit[1])
             data=await hass.async_add_executor_job(self.client.bundesliga,now)
             self.bundesliga_cache=(now,deepcopy(data))
             return data
+    async def directory(self,hass,now):
+        lock=self._lock("directory")
+        async with lock:
+            await hass.async_add_executor_job(self.client.refresh_directory,now)
+            return self.client.channels

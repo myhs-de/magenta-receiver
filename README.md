@@ -13,14 +13,14 @@ The Telekom "T" is a trademark of Deutsche Telekom AG and only identifies the su
 Details and receiver setup: see INSTALLATION.txt (German).
 
 ## Channel list and station logos
-No channel list or station logos are included. Put your own files
-in `/config/magenta_one_private/` and restart Home Assistant:
+Without any files, the channel list and logos come from MagentaTV's public channel
+directory. Its numbering may differ from the favourites on your receiver. For your own
+order, put these files in `/config/magenta_one_private/` and restart Home Assistant:
 
 - `favorites.json`: same format as `magenta_one_favorites.example.json`, numbered from 1 without gaps
 - `logos/<number>.png`: one logo per channel number
 
-Without them the source list stays empty unless you use the local favourites
-file option. Updates never touch this folder.
+Updates never touch this folder.
 
 ## Artwork
 MagentaTV EPG, XMLTV DE-Magenta and EPGShare when available;
@@ -73,3 +73,24 @@ Removes TV SPIELFILM as an artwork provider, including network lookup, provider 
 
 ## 0.6.13
 Channel list, station logos and the MagentaTV wordmark are no longer part of the integration. The list and logos are read from `/config/magenta_one_private/`. No other functional changes.
+
+## 0.7.0
+**Reliability**
+- Selecting channels in quick succession no longer reports false errors; the latest selection wins and digits are never merged.
+- `test_channels` no longer blocks all receiver control (bug since it was introduced).
+- Two failed polls in a row keep the last state. An unreachable receiver is shown as `off` instead of `unavailable`; a missing debugging approval is still reported as a fault.
+- Turning on first tries ADB, then Wake-on-LAN. Whether the receiver supports Wake-on-LAN in standby depends on its settings.
+- The ADB key belongs to the receiver, not its IP address. If the receiver announces itself under a new address, the integration follows automatically.
+
+**Speed**
+- Status dumps are filtered on the receiver, after checking that the result is identical.
+- Programme data appears immediately, images follow. A slow image source no longer blocks other channels or receivers.
+- Volume, mute and power changes show at once.
+
+**Operation**
+- Next/previous switches the channel in live TV and still fast-forwards/rewinds in apps.
+- Channel list and logos work without own files.
+- Selecting a channel turns the receiver on first if needed.
+- Descriptions for both actions; automatic tests.
+
+**Changed attributes:** these diagnostic attributes moved from the media player to the downloadable diagnostics: `apps_ohne_logo`, `apps_ohne_namen`, `app_logo_quellen`, `app_logo_katalog`, `app_logos_lokal`, `app_katalog_geprueft`, `favoriten_erfasst`, `favoriten_erwartet`, `favoriten_diagnose`, `epg_bild_felder`, `epg_bild_tvmovie_status`, `app_metadaten_status`.

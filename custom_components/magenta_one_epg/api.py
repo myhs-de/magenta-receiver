@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from urllib.request import urlopen, Request
 from urllib.parse import urlencode, urlparse
 from uuid import uuid4
+import gzip
 import json
 import re
 import unicodedata
@@ -108,6 +109,31 @@ def image_info(*sources):
         if isinstance(src,dict):walk(src)
     return (max(candidates)[-1] if candidates else None,sorted(fields))
 
+LOGO_HOSTS=(".broadpeak-vcdn.com",".telekom.net",".telekom-dienste.de",".theplatform.eu")
+
+def station_logo(station):
+    images=station.get("thumbnails")
+    if not isinstance(images,dict):return None
+    for key in ("stationLogoColored","stationLogo"):
+        url=images[key].get("url") if isinstance(images.get(key),dict) else None
+        parsed=urlparse(str(url or ""))
+        if parsed.scheme=="https" and (parsed.hostname or "").endswith(LOGO_HOSTS):return url
+    return None
+
+def directory_channels(channels):
+    """Channel list in the provider's own numbering, one row per number."""
+    rows={}
+    for channel in channels:
+        number=channel.get("number")
+        if type(number) is not int or not 1<=number<=9999 or channel.get("adult"):continue
+        quality=channel.get("quality") if channel.get("quality") in ("SD","HD","UHD","4K") else None
+        row=rows.get(number)
+        if row is None:rows[number]={"number":number,"name":channel["name"].strip()[:150],"quality":quality}
+        elif norm(row["name"])==norm(channel["name"]) and row["quality"]!=quality:
+            # SD and HD share a number: the received variant depends on the contract.
+            row["quality"]=None
+    return [rows[number] for number in sorted(rows)]
+
 def parse_epg(data, ids):
     rows = {}
     for entry in data.get("entries",[]):
@@ -137,9 +163,10 @@ class EPGClient:
 
     @staticmethod
     def _http(url,params,headers=None):
-        req=Request(url+"?"+urlencode(params),headers={"Accept":"application/json","User-Agent":"Mozilla/5.0",**(headers or {})})
+        req=Request(url+"?"+urlencode(params),headers={"Accept":"application/json","Accept-Encoding":"gzip","User-Agent":"Mozilla/5.0",**(headers or {})})
         with urlopen(req,timeout=7) as reply:
-            return json.load(reply)
+            raw=reply.read()
+        return json.loads(gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw)
 
     def config(self):
         if self.mpx is not None:return self.mpx
@@ -165,9 +192,15 @@ class EPGClient:
             raise ValueError("Keine EPG-Einträge in der API-Antwort")
         return data
 
-    def directory(self, now):
-        if self.channels and self.channel_time and now-self.channel_time<timedelta(hours=12):
-            return self.channels
+    def refresh_directory(self,now):
+        """Renew the channel directory in the background; keep the old one on errors."""
+        if self.channel_time and now-self.channel_time<timedelta(hours=12):return
+        try:self.directory(now,renew=True)
+        except Exception:
+            if not self.channels:raise
+
+    def directory(self, now, renew=False):
+        if self.channels and not renew:return self.channels
         channels=[]
         for start in range(1,1001,100):
             entries=self.feed("allChannelStationsFeed",{"lang":"short-de","sort":"dt$displayChannelNumber","range":f"{start}-{start+99}"})["entries"]
@@ -178,7 +211,9 @@ class EPGClient:
                 name=station.get("title") or e.get("title")
                 sid=numeric_id(e.get("id"))
                 if name and sid:
-                    channels.append({"name":str(name),"id":sid,"number":e.get("dt$displayChannelNumber")})
+                    channels.append({"name":str(name),"id":sid,"number":e.get("dt$displayChannelNumber"),
+                                     "quality":station.get("dt$quality"),"logo":station_logo(station),
+                                     "adult":bool(e.get("dt$isAdult"))})
             if len(entries)<100:break
         if not channels:raise ValueError("Senderliste leer")
         self.channels=channels;self.channel_time=now

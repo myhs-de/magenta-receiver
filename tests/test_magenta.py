@@ -1,0 +1,226 @@
+import asyncio
+import time
+from ipaddress import ip_address
+
+import pytest
+from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
+
+from custom_components.magenta_one_epg.direct_adb import NotAuthorized, parse_identity
+from custom_components.magenta_one_epg.programme_cache import ProgrammeImageCache
+
+from .conftest import DOMAIN, PNG
+
+PLAYER = "media_player.test"
+
+
+def call(hass, service, **data):
+    return hass.services.async_call("media_player", service, {"entity_id": PLAYER, **data}, blocking=True)
+
+
+def parts(hass, entry):
+    return hass.data[DOMAIN][entry.entry_id]
+
+
+async def poll(hass, entry, times=1):
+    for _ in range(times):
+        await parts(hass, entry)["live"].async_refresh()
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+
+def digits(box):
+    return [c for c in box.commands if "KEYCODE_1" in c or "KEYCODE_2" in c or "KEYCODE_3" in c]
+
+
+async def test_automatic_channels_programme_and_image(hass, entry):
+    state = hass.states.get(PLAYER)
+    assert state.state == "playing"
+    # RTL is offered as SD and HD under one number: no quality is claimed.
+    assert state.attributes["source_list"] == ["1 - Das Erste HD", "2 - ZDF HD", "3 - RTL", "12 - NITRO HD"]
+    assert state.attributes["source"] == "1 - Das Erste HD"
+    assert state.attributes["naechste_sendung"] == "Danach"
+    assert state.attributes["epg_bild_quelle"] == "MagentaTV"
+    player = hass.data["media_player"].get_entity(PLAYER)
+    assert await player.async_get_media_image() == (PNG, "image/png")
+    assert player.station_logo("ZDF").endswith("/2.png")
+
+
+async def test_select_source(hass, entry, box):
+    started = time.monotonic()
+    await call(hass, "select_source", source="2 - ZDF HD")
+    assert box.channel == 2
+    assert hass.states.get(PLAYER).attributes["source"] == "2 - ZDF HD"
+    assert time.monotonic() - started < 2
+
+
+async def test_fast_zapping_last_one_wins_without_errors(hass, entry, box):
+    await asyncio.gather(*(
+        _later(call(hass, "select_source", source=source), delay)
+        for source, delay in (("1 - Das Erste HD", 0), ("3 - RTL", 0.1), ("2 - ZDF HD", 0.2))))
+    # Digits of different selections must never merge into channel 12.
+    assert box.channel == 2
+    assert len(digits(box)) == 2
+
+
+async def _later(action, delay):
+    await asyncio.sleep(delay)
+    await action
+
+
+async def test_wrong_channel_is_reported(hass, entry, box, monkeypatch):
+    monkeypatch.setattr("custom_components.magenta_one_epg.TUNE_TIMEOUT", 1)
+    monkeypatch.setattr(box, "key", lambda name: None)
+    with pytest.raises(HomeAssistantError, match="nicht bestätigt"):
+        await call(hass, "select_source", source="2 - ZDF HD")
+
+
+async def test_next_track_switches_channel_only_in_live_tv(hass, entry, box):
+    await call(hass, "media_next_track")
+    assert box.channel == 2
+    await call(hass, "play_media", media_content_type="app", media_content_id="Netflix")
+    assert hass.states.get(PLAYER).attributes["app_name"] == "Netflix"
+
+
+async def test_short_hiccup_keeps_state(hass, entry, box):
+    # Each status is tried twice, so this is two completely failed polls.
+    box.fail_next = 4
+    await poll(hass, entry, 2)
+    assert hass.states.get(PLAYER).state == "playing"
+    await poll(hass, entry)
+    assert hass.states.get(PLAYER).state == "playing"
+
+
+async def test_unreachable_is_off_and_recovers(hass, entry, box, monkeypatch):
+    box.error = ConnectionRefusedError()
+    await poll(hass, entry, 3)
+    assert hass.states.get(PLAYER).state == "off"
+    assert hass.states.get("remote.test_fernbedienung").state == "off"
+    # Wake-on-LAN brings the port back, turn_on then wakes the screen.
+    box.awake = False
+    box.wol.side_effect = lambda macs, host: setattr(box, "error", None)
+    await call(hass, "turn_on")
+    assert box.wol.call_args[0] == (["02:11:22:33:44:55"], "192.168.1.50")
+    assert box.awake
+    await poll(hass, entry)
+    assert hass.states.get(PLAYER).state == "playing"
+
+
+async def test_missing_authorization_is_a_fault(hass, entry, box):
+    parts(hass, entry)["direct"].close()
+    box.authorized = False
+    await poll(hass, entry, 3)
+    assert hass.states.get(PLAYER).state == "unavailable"
+    with pytest.raises(NotAuthorized):
+        await hass.async_add_executor_job(parts(hass, entry)["direct"].shell, "true")
+
+
+async def test_turn_off_and_volume_show_immediately(hass, entry, box):
+    await call(hass, "volume_set", volume_level=0.6)
+    assert box.volume == 9
+    assert hass.states.get(PLAYER).attributes["volume_level"] == 0.6
+    await call(hass, "volume_up")
+    assert hass.states.get(PLAYER).attributes["volume_level"] == pytest.approx(10 / 15)
+    await call(hass, "turn_off")
+    assert hass.states.get(PLAYER).state == "off"
+    await poll(hass, entry)
+    assert hass.states.get(PLAYER).state == "off"
+
+
+async def test_filtered_status_only_if_equivalent(hass, entry, box):
+    direct = parts(hass, entry)["direct"]
+    assert direct.compact
+    box.grep_works = False
+    direct._command = None
+    status = await hass.async_add_executor_job(direct.status)
+    assert not direct.compact
+    assert status["is_volume_muted"] is False
+
+
+async def test_new_address_keeps_key(hass, entry, box):
+    assert entry.data["serial"] == "MTV123456A"
+    old_key = box.keys_used[-1]
+    parts(hass, entry)["direct"].close()
+    box.error = ConnectionRefusedError()
+    await poll(hass, entry, 3)
+    box.error = None
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=ZeroconfServiceInfo(
+        ip_address=ip_address("192.168.1.77"), ip_addresses=[ip_address("192.168.1.77")], port=5555,
+        hostname="android.local.", type="_adb._tcp.local.", name="adb-MTV123456A._adb._tcp.local.", properties={}))
+    assert result["reason"] == "already_configured"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert entry.data["host"] == "192.168.1.77"
+    assert parts(hass, entry)["direct"].host == "192.168.1.77"
+    assert box.keys_used[-1] == old_key
+    assert hass.states.get(PLAYER).state == "playing"
+
+
+async def test_working_receiver_ignores_foreign_announcement(hass, entry):
+    await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_ZEROCONF}, data=ZeroconfServiceInfo(
+        ip_address=ip_address("192.168.1.99"), ip_addresses=[ip_address("192.168.1.99")], port=5555,
+        hostname="x.local.", type="_adb._tcp.local.", name="adb-MTV123456A._adb._tcp.local.", properties={}))
+    assert entry.data["host"] == "192.168.1.50"
+
+
+async def test_setup_flow(hass, box):
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    data = {"name": "Wohnzimmer", "host": "192.168.1.60", "port": 5555}
+    box.authorized = False
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["errors"] == {"base": "not_authorized"}
+    box.authorized = True
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], data)
+    assert result["type"] == "create_entry"
+    assert result["result"].unique_id == "magenta:MTV123456A"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert await hass.config_entries.async_unload(result["result"].entry_id)
+
+
+async def test_diagnostics_and_test_service(hass, entry):
+    from custom_components.magenta_one_epg.diagnostics import async_get_config_entry_diagnostics
+    from homeassistant.loader import async_get_integration
+
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["version"] == str((await async_get_integration(hass, DOMAIN)).version)
+    assert "MTV123456A" not in str(data) and "192.168" not in str(data)
+    result = await hass.services.async_call(DOMAIN, "test_channels", {"entity_id": PLAYER, "count": 1},
+                                            blocking=True, return_response=True)
+    assert result["sender"][0]["pruefung"] == "verified"
+
+
+async def test_slow_image_does_not_delay_programme(hass, entry, box, monkeypatch):
+    epg = parts(hass, entry)["epg"]
+    monkeypatch.setattr(hass.data[DOMAIN + "_programme_images"], "valid", lambda url: time.sleep(1) or True)
+    box.channel = 2
+    started = time.monotonic()
+    await parts(hass, entry)["live"].async_refresh()
+    while epg.data["current"].get("sender") != "ZDF":  # noqa: ASYNC110
+        await asyncio.sleep(0.02)
+    assert time.monotonic() - started < 0.8
+    assert hass.states.get(PLAYER).attributes["naechste_sendung"] == "Danach"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert epg.data["current"]["aktuell"]["image"]
+
+
+def test_image_cache_downloads_in_parallel():
+    from concurrent.futures import ThreadPoolExecutor
+
+    loads = []
+
+    def fetch(url):
+        loads.append(url)
+        time.sleep(0.2)
+        return PNG
+
+    cache = ProgrammeImageCache(fetch)
+    urls = [f"https://img.example.com/{n}.png" for n in range(4)] * 2
+    started = time.monotonic()
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(cache.valid, urls))
+    assert time.monotonic() - started < 0.6
+    assert len(loads) == 4
+
+
+def test_identity_rejects_placeholders():
+    found = parse_identity("unknown\n0123456789ABCDEF\n__MAC__\n02:00:00:00:00:00\nAA:BB:CC:DD:EE:01\n")
+    assert found == {"serial": None, "macs": ["aa:bb:cc:dd:ee:01"]}

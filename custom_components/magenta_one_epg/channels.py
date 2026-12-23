@@ -1,6 +1,6 @@
 """Translate validated personal channel numbers into read-only-source remote keys."""
 import re
-
+from functools import lru_cache
 import unicodedata
 if __package__:
     from .web_favorites import WEB_FAVORITES, WEB_QUALITIES
@@ -14,6 +14,7 @@ def channel_quality(name):
     match=re.search(r"(?:^|\s)(4K|UHD|HD|SD)$",clean_channel_name(name),re.I)
     return match.group(1).upper() if match else None
 
+@lru_cache(maxsize=2048)
 def channel_identity(name):
     value=unicodedata.normalize("NFKD",clean_channel_name(name).casefold())
     value=re.sub(r"\s+(?:uhd|hd|sd|4k)$","",value)
@@ -101,6 +102,7 @@ def digit_command(number):
 
 def transport_command(name):
     keys={"play":"MEDIA_PLAY","pause":"MEDIA_PAUSE","rewind":"MEDIA_REWIND",
-          "fastforward":"MEDIA_FAST_FORWARD"}
+          "fastforward":"MEDIA_FAST_FORWARD",
+          "channel_up":"CHANNEL_UP","channel_down":"CHANNEL_DOWN"}
     if name not in keys: raise ValueError("Unbekannte Wiedergabeaktion")
     return "input keyevent KEYCODE_"+keys[name]

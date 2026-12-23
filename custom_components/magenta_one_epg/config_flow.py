@@ -1,25 +1,43 @@
 """Configure a receiver directly using local network ADB and an individual name."""
 import ipaddress
+import uuid
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
-from .const import DOMAIN, CONF_NAME, CONF_PRIMARY, CONF_HOST, CONF_PORT, instance_name, option
-from .direct_adb import DirectADB
+from .const import DOMAIN, CONF_NAME, CONF_PRIMARY, CONF_HOST, CONF_PORT, CONF_KEY_ID, CONF_SERIAL, CONF_MACS, instance_name, option
+from .direct_adb import DirectADB, NotAuthorized, default_key_id
 
 class MagentaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION=1
     async def async_step_zeroconf(self,discovery_info):
-        from .discovery import candidate
+        from .discovery import candidate, discovered_serial
         endpoint=candidate(discovery_info)
         if not endpoint:return self.async_abort(reason="not_magenta")
         host,port=endpoint
         if any(option(e,CONF_HOST,None)==host and option(e,CONF_PORT,5555)==port for e in self.hass.config_entries.async_entries(DOMAIN)):
             return self.async_abort(reason="already_configured")
+        serial=discovered_serial(discovery_info)
+        if serial:
+            for entry in self.hass.config_entries.async_entries(DOMAIN):
+                if entry.data.get(CONF_SERIAL)==serial:
+                    self._follow_address(entry,host,port)
+                    return self.async_abort(reason="already_configured")
+        await self.async_set_unique_id("magenta:"+(serial or f"{host}:{port}"))
+        self._abort_if_unique_id_configured()
         # ADB service discovery is not proof of MagentaTV; a user must confirm
         # the local IP, and the existing probe must find the MagentaTV app.
         self._discovered_endpoint=endpoint
         self.context["title_placeholders"]={"name":"Mögliche MagentaTV One ("+host+")"}
         return await self.async_step_user()
+
+    def _follow_address(self,entry,host,port):
+        """The same receiver got a new IP address: update and reconnect."""
+        loaded=self.hass.data.get(DOMAIN,{}).get(entry.entry_id)
+        if loaded and (loaded["live"].data or {}).get("connected"):return
+        address={CONF_HOST:host,CONF_PORT:port}
+        options={**entry.options,**{k:v for k,v in address.items() if k in entry.options}}
+        self.hass.config_entries.async_update_entry(entry,data={**entry.data,**address},options=options)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
 
     async def async_step_user(self,user_input=None):
         entries=self.hass.config_entries.async_entries(DOMAIN)
@@ -48,21 +66,29 @@ class MagentaConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if not errors:
                 if any(option(e,CONF_HOST,None)==host and option(e,CONF_PORT,5555)==port for e in entries):
                     return self.async_abort(reason="already_configured")
-                # A unique ID remains stable after a later IP change; a historic
-                # endpoint may be reused by a different receiver.
-                import uuid
-                await self.async_set_unique_id("magenta:"+str(uuid.uuid4()))
-                self._abort_if_unique_id_configured()
                 transport=DirectADB(host,port,self.hass.config.path(".storage",DOMAIN,"keys"),auth_timeout=25)
+                identity={}
                 try:
-                    await self.hass.async_add_executor_job(transport.probe)
+                    identity=await self.hass.async_add_executor_job(transport.probe)
+                except NotAuthorized:
+                    errors["base"]="not_authorized"
                 except ValueError:
                     errors["base"]="not_magenta"
                 except Exception:
                     errors["base"]="cannot_connect"
                 if not errors:
-                    return self.async_create_entry(title=name,data={
-                        CONF_NAME:name,CONF_HOST:host,CONF_PORT:port,CONF_PRIMARY:not bool(entries)})
+                    serial=identity.get("serial")
+                    if serial and any(e.data.get(CONF_SERIAL)==serial for e in entries):
+                        return self.async_abort(reason="already_configured")
+                    # The serial number survives address changes. Without one, a
+                    # random ID avoids confusing two receivers on a reused address.
+                    await self.async_set_unique_id("magenta:"+(serial or str(uuid.uuid4())),raise_on_progress=False)
+                    self._abort_if_unique_id_configured()
+                    data={CONF_NAME:name,CONF_HOST:host,CONF_PORT:port,CONF_PRIMARY:not bool(entries),
+                          CONF_KEY_ID:default_key_id(host,port)}
+                    if serial:data[CONF_SERIAL]=serial
+                    if identity.get("macs"):data[CONF_MACS]=identity["macs"]
+                    return self.async_create_entry(title=name,data=data)
         schema=vol.Schema({
             vol.Required(CONF_NAME,default=default_name):str,
             vol.Required(CONF_HOST,default=default_host):str,
@@ -112,8 +138,10 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
                             errors["base"]="already_used"
                     changed=(host,port)!=(option(entry,CONF_HOST,None),option(entry,CONF_PORT,5555))
                     if changed and not errors:
-                        transport=DirectADB(host,port,self.hass.config.path(".storage",DOMAIN,"keys"),auth_timeout=25)
+                        transport=DirectADB(host,port,self.hass.config.path(".storage",DOMAIN,"keys"),auth_timeout=25,
+                                            key_id=entry.data.get(CONF_KEY_ID))
                         try:await self.hass.async_add_executor_job(transport.probe)
+                        except NotAuthorized:errors["base"]="not_authorized"
                         except ValueError:errors["base"]="not_magenta"
                         except Exception:errors["base"]="cannot_connect"
             if not errors:

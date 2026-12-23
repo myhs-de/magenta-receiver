@@ -1,28 +1,27 @@
 {
   "domain": "magenta_one_epg",
   "name": "MagentaTV",
-  "version": "0.6.13",
-  "config_flow": true,
-  "codeowners": [
-    "@myhs-de"
-  ],
-  "dependencies": [
-    "http",
-    "zeroconf"
-  ],
-  "requirements": [
-    "adb-shell==0.4.4"
-  ],
-  "iot_class": "local_polling",
-  "integration_type": "hub",
-  "single_config_entry": false,
   "after_dependencies": [
     "androidtv",
     "androidtv_remote"
   ],
-  "zeroconf": [
-    "_adb._tcp.local."
+  "codeowners": [
+    "@myhs-de"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "zeroconf"
   ],
   "documentation": "https://github.com/myhs-de/magenta-receiver",
-  "issue_tracker": "https://github.com/myhs-de/magenta-receiver/issues"
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/myhs-de/magenta-receiver/issues",
+  "requirements": [
+    "adb-shell==0.4.4"
+  ],
+  "version": "0.7.0",
+  "zeroconf": [
+    "_adb._tcp.local."
+  ]
 }

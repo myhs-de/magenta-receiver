@@ -1,17 +1,15 @@
 """A combined media player, based on live ADB metadata and EPG."""
 from datetime import datetime, timezone
-from pathlib import Path
-import re
 from .web_favorites import WEB_FAVORITES, HAS_LOGOS, LOGO_DIR
-from .apps import app_name, parse_apps, MAGENTA_PACKAGE
+from .apps import parse_apps, MAGENTA_PACKAGE
 from .play_catalog import catalog_name, catalog_options, fallback_logo
 from homeassistant.components.media_player import MediaPlayerEntity, MediaPlayerEntityFeature, MediaPlayerDeviceClass, MediaPlayerState, MediaType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.components.media_player import BrowseMedia
-from .const import DOMAIN, instance_name
+from .const import DOMAIN, instance_name, reachable
 from .api import programme_title_matches, BERLIN
 from .icon_cache import ASSET_BASE
-from .channels import (channel_options, resolve_channel, digit_command, transport_command,
+from .channels import (channel_options, resolve_channel, transport_command,
                        display_channel_name, match_channel, channel_identity, clean_channel_name)
 from homeassistant.exceptions import HomeAssistantError
 
@@ -22,11 +20,9 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
     # Keep these live attributes available for dashboards/templates; avoid
     # recording repeated diagnostic/catalogue payloads in the HA database.
     _unrecorded_attributes=frozenset({
-        "installierte_apps","app_pakete","apps_ohne_logo","apps_ohne_namen",
-        "app_logo_quellen","app_logo_katalog","app_logos_lokal","app_katalog_geprueft",
-        "favoriten_diagnose","epg_bild_url","epg_bild_felder","app_logo_url",
-        "epg_bild_tvmovie_status","epg_bild_fehler","bild_attribution",
-        "beschreibung","app_beschreibung","app_position","app_fortschritt_prozent","app_metadaten_status",
+        "installierte_apps","app_pakete","epg_bild_url","app_logo_url",
+        "epg_bild_fehler","bild_attribution",
+        "beschreibung","app_beschreibung","app_position","app_fortschritt_prozent",
     })
     _attr_name="Magenta TV"
     _attr_icon="mdi:television"
@@ -42,7 +38,8 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         super().__init__(data["live"])
         self._attr_unique_id=entry.entry_id+"_player"
         self._attr_name=instance_name(entry)
-        self.epg=data["epg"];self.control=data["control"];self.favorites=data["favorites"]; self.remote_command=data["remote_command"]
+        self.epg=data["epg"];self.control=data["control"];self.favorites=data["favorites"]; self.tune=data["tune"];self.zap=data["zap"];self.station_logo=data["station_logo"]
+        self._memo={}
         self.direct=bool(data.get("direct")); self.device_command=data["device_command"]; self.app_command=data["app_command"]
         self.key_command=data["key_command"]
         self.catalog=data.get("catalog")
@@ -75,7 +72,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         except (KeyError,ValueError):return {}
     @property
     def available(self):
-        return super().available and (not self.direct or bool(self.live.get("connected")))
+        return super().available and reachable({"direct":self.direct},self.live)
     @property
     def state(self):
         return {"playing":MediaPlayerState.PLAYING,"paused":MediaPlayerState.PAUSED,"buffering":MediaPlayerState.BUFFERING,"off":MediaPlayerState.OFF,"idle":MediaPlayerState.IDLE}.get(self.live.get("playback"))
@@ -114,16 +111,28 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         return (self.catalog.data or {}) if self.catalog is not None else {}
     @property
     def app_options(self):
-        return catalog_options(self.live.get("apps") or parse_apps(""),self.catalog_data)
+        return self._memoized("apps",(self.live.get("apps"),self.catalog.data if self.catalog is not None else None),
+            lambda:catalog_options(self.live.get("apps") or parse_apps(""),self.catalog_data))
+    def _memoized(self,name,sources,build):
+        # These lists are read dozens of times per update but rarely change.
+        known=self._memo.get(name)
+        if not known or any(a is not b for a,b in zip(known[0],sources,strict=True)):
+            known=self._memo[name]=(sources,build())
+        return known[1]
     @property
     def current_app_logo(self):
         return fallback_logo(self.app_id,self.catalog_data.get(self.app_id))
     @property
     def source(self):
-        return match_channel(self.options,self.live.get("sender"))
+        options=self.options
+        known=self._memo.get("source")
+        if not known or known[0] is not options or known[1]!=self.live.get("sender"):
+            known=self._memo["source"]=(options,self.live.get("sender"),match_channel(options,self.live.get("sender")))
+        return known[2]
     @property
     def options(self):
-        return channel_options((self.favorites.data or {}).get("channels",[]))
+        return self._memoized("channels",(self.favorites.data,),
+            lambda:channel_options((self.favorites.data or {}).get("channels",[])))
     @property
     def source_list(self):
         return list(self.options)
@@ -165,7 +174,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
     def station_thumbnail(self,row):
         if number:=self.station_logo_number(display_channel_name(row),row.get("number")):
             return ASSET_BASE+f"/stations/{number}.png"
-        return None
+        return self.station_logo(row.get("name"))
     @property
     def app_artwork(self):
         data=(self.epg.data or {}).get("app_image") or {}
@@ -185,7 +194,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         if image:=self.now_programme.get("image") or self.tv_image.get("image") or self.app_artwork.get("image"):return image
         if number:=self.logo_number:return ASSET_BASE+f"/stations/{number}.png"
         if not self.media_channel:return self.current_app_logo
-        return None
+        return self.station_logo(self.live.get("sender"))
     async def async_get_media_image(self):
         # HA's external image downloader cannot fetch a relative path:
         # read local app artwork directly, without an HTTP loopback request.
@@ -209,6 +218,10 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
             except Exception:
                 pass
         number=self.logo_number
+        if number is None and self.media_channel:
+            logo=self.station_logo(self.live.get("sender"))
+            if logo and self.image_cache:return await self.hass.async_add_executor_job(self.image_cache.get,logo)
+            return None,None
         if number is None:
             # If a series poster failed, still try the fixed official app icon.
             logo=self.current_app_logo if not self.media_channel else None
@@ -286,27 +299,16 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
                 "app_id":self.app_id,"app_name":self.app_name,
                 "installierte_apps":list(self.app_options),"apps_fehler":self.live.get("apps_fehler"),
                 "app_pakete":{label:row["package"] for label,row in self.app_options.items()},
-                "apps_ohne_logo":[label for label,row in self.app_options.items() if not row.get("logo")],
-                "apps_ohne_namen":[label for label,row in self.app_options.items() if label==row.get("package")],
-                "app_logo_katalog":"Google Play (bevorzugt)",
-                "app_logo_quellen":{label:(self.catalog_data.get(row["package"],{}).get("logo_source") or ("Google Play (online)" if row.get("logo") else None)) for label,row in self.app_options.items()},
-                "app_logos_lokal":sum(bool(row.get("cached_icon")) for row in self.catalog_data.values()),
-                "app_katalog_geprueft":len(self.catalog_data),
                 "favoriten_anzahl":len(self.options),"favoriten_quelle":(self.favorites.data or {}).get("quelle"),"favoriten_status":(self.favorites.data or {}).get("status"),
                 "favoriten_vollstaendig":(self.favorites.data or {}).get("vollstaendig",False),
-                "favoriten_erfasst":(self.favorites.data or {}).get("erfasst"),
-                "favoriten_erwartet":(self.favorites.data or {}).get("erwartet"),
                 "favoriten_fehler":(self.favorites.data or {}).get("fehler"),
-                "favoriten_diagnose":(self.favorites.data or {}).get("diagnose"),
                 "epg_bild_url":picture.get("image"),
                 "epg_bild_status":("Serienbild als Ersatz" if picture.get("image_kind")=="series" and picture.get("image") else "Episodenbild verfügbar" if picture.get("image_kind")=="episode" and picture.get("image") else "Programmbild verfügbar" if picture.get("image") else
                     picture.get("image_status") or ("Kein Bild in Programmdaten" if p else "Keine passende aktuelle Sendung")),
                 "epg_bild_quelle":picture.get("image_source"),
-                "epg_bild_tvmovie_status":epg.get("tvmovie_status"),
                 "epg_bild_fehler":picture.get("image_error"),
                 "media_bild_typ":("Serienbild (Ersatzbild)" if (p.get("image_kind")=="series" and p.get("image")) or self.app_artwork.get("image") else "Episodenbild" if picture.get("image_kind")=="episode" and picture.get("image") else "Sendungsbild" if picture.get("image") else "Senderlogo (Ersatzbild)" if self.logo_number else "App-Logo" if not self.media_channel and self.current_app_logo else "Kein Bild"),
                 "bild_attribution":picture.get("image_attribution") or self.app_artwork.get("attribution"),
-                "app_metadaten_status":self.live.get("app_metadaten_status"),
                 "app_medientitel":self.live.get("app_title"),"app_künstler":self.live.get("app_artist"),
                 "app_filmtitel":self.live.get("app_title") if self.live.get("app_content_type")=="movie" else None,
                 "app_serientitel":self.live.get("app_series_title"),
@@ -316,7 +318,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
                 "app_dauer":self.live.get("app_duration"),"app_position":self.live.get("app_position"),
                 "app_fortschritt_prozent":self.app_progress,"app_wiedergabegeschwindigkeit":self.live.get("app_playback_speed"),
                 "app_logo_url":self.current_app_logo,
-                "epg_bild_felder":p.get("image_fields",[]),"epg_status":epg.get("status","wartet"),
+                "epg_status":epg.get("status","wartet"),
                 "epg_start":p.get("start"),"epg_ende":p.get("end"),"beschreibung":p.get("description"),
                 "naechste_sendung":(epg.get("danach") or {}).get("title"),"epg_aktuell":(epg.get("aktuell") or {}).get("title"),
                 "epg_fehler":epg.get("fehler"),"adb_fehler":self.live.get("fehler")}
@@ -364,9 +366,7 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         row=resolve_channel(self.options,source)
         if row is None:
             raise HomeAssistantError("Sender nicht eindeutig in der persönlichen Favoritenliste")
-        if not self.can_control_live:
-            await self.app_command("Live TV")
-        await self.remote_command(digit_command(row["number"]),next(label for label,item in self.options.items() if item==row))
+        await self.tune(row,next(label for label,item in self.options.items() if item==row))
     async def async_play_media(self,media_type,media_id,**kwargs):
         kind=str(media_type).lower()
         if kind=="app":
@@ -380,8 +380,13 @@ class MagentaOnePlayer(CoordinatorEntity,MediaPlayerEntity):
         await self.key_command(transport_command(action))
     async def async_media_play(self):await self._transport("play")
     async def async_media_pause(self):await self._transport("pause")
-    async def async_media_next_track(self):await self._transport("fastforward")
-    async def async_media_previous_track(self):await self._transport("rewind")
+    async def async_media_next_track(self):
+        # Live TV: next channel. Streaming apps: fast forward as before.
+        if self.can_control_live:await self.zap("channel_up")
+        else:await self._transport("fastforward")
+    async def async_media_previous_track(self):
+        if self.can_control_live:await self.zap("channel_down")
+        else:await self._transport("rewind")
     async def _command(self,name,**kwargs):
         await self.device_command(name,**kwargs)
     async def async_turn_on(self):await self._command("turn_on")

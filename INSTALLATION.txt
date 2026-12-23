@@ -1,9 +1,11 @@
-HINWEIS AB 0.6.13
-Senderliste, Senderlogos und MagentaTV-Schriftzug sind nicht mehr enthalten. Wo unten
-von mitgelieferten 127 Favoriten oder Logos die Rede ist, gilt stattdessen:
-eigene Dateien nach /config/magenta_one_private/ legen (favorites.json und
-logos/<Nummer>.png) und Home Assistant neu starten. Installation ueber HACS:
-siehe README.md.
+WICHTIGE AENDERUNGEN (gelten vor den aelteren Abschnitten unten)
+- Senderliste und Logos kommen ohne eigene Dateien aus dem oeffentlichen
+  MagentaTV-Senderverzeichnis. Eigene Reihenfolge: favorites.json und
+  logos/<Nummer>.png nach /config/magenta_one_private/ legen, dann neu starten.
+- Naechster/Vorheriger schaltet bei Live-TV den Sender, in Apps wird gespult.
+- Eine nicht erreichbare Box erscheint als "aus". Einschalten versucht ADB und
+  danach Wake-on-LAN.
+- Installation ueber HACS und alle Neuerungen: siehe README.md.
 
 MAGENTATV 0.5.7 – direkte lokale Verbindung
 ======================================================

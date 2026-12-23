@@ -12,13 +12,13 @@
       }
     },
     "error": {
-      "invalid_entities": "Bitte zwei verschiedene vorhandene Entitäten auswählen.",
-      "already_used": "Eine dieser Entitäten ist bereits einer anderen MagentaTV-Box zugeordnet.",
+      "already_used": "Diese Box ist bereits eingerichtet.",
       "duplicate_name": "Dieser Playername ist bereits vergeben.",
       "invalid_name": "Bitte einen Namen eingeben.",
       "invalid_host": "Bitte eine gültige lokale IPv4-Adresse eingeben.",
       "not_magenta": "Auf diesem Gerät wurde die MagentaTV-App nicht gefunden.",
-      "cannot_connect": "ADB-Verbindung fehlgeschlagen. IP, Port und Debugging prüfen. Falls am TV eine Berechtigungsanfrage erscheint, bestätigen und erneut versuchen."
+      "cannot_connect": "ADB-Verbindung fehlgeschlagen. IP, Port und Debugging prüfen. Falls am TV eine Berechtigungsanfrage erscheint, bestätigen und erneut versuchen.",
+      "not_authorized": "Bitte die Debugging-Anfrage am Fernseher mit „Immer zulassen“ bestätigen und erneut versuchen."
     },
     "abort": {
       "already_configured": "Diese MagentaTV One ist bereits eingerichtet.",
@@ -49,13 +49,14 @@
       "already_used": "Box ist bereits eingerichtet",
       "not_magenta": "Keine MagentaTV-App gefunden",
       "cannot_connect": "ADB-Verbindung fehlgeschlagen",
-      "invalid_favorites_path": "Nur ein JSON-Dateiname in /config, ohne Unterordner."
+      "invalid_favorites_path": "Nur ein JSON-Dateiname in /config, ohne Unterordner.",
+      "not_authorized": "Bitte die Debugging-Anfrage am Fernseher mit „Immer zulassen“ bestätigen und erneut versuchen."
     }
   },
   "issues": {
     "connection": {
       "title": "MagentaTV: Verbindung unterbrochen",
-      "description": "{name}: Die ADB-Verbindung ist seit mindestens fünf Minuten gestört. Prüfe Stromversorgung, IP und Debugging. Die Integration versucht automatisch eine Wiederverbindung."
+      "description": "{name}: Die Box antwortet, aber die ADB-Verbindung klappt seit mindestens fünf Minuten nicht. Prüfe, ob USB-/ADB-Debugging aktiv ist, und bestätige die Anfrage am Fernseher mit „Immer zulassen“."
     },
     "epg": {
       "title": "MagentaTV: Programmführer nicht verfügbar",
@@ -64,6 +65,40 @@
     "favorites": {
       "title": "MagentaTV: Favoritendatei fehlerhaft",
       "description": "{name}: Die lokale Favoritendatei fehlt oder ist ungültig. Die zuletzt gültige Liste bleibt erhalten."
+    },
+    "unreachable": {
+      "title": "MagentaTV: Box seit einem Tag nicht erreichbar",
+      "description": "{name}: Die Box war seit 24 Stunden nicht über das Netzwerk erreichbar. Falls sie eingeschaltet ist, prüfe die IP-Adresse in den Einstellungen der Integration. Ist sie absichtlich aus, kannst du den Hinweis ignorieren."
+    }
+  },
+  "services": {
+    "test_channels": {
+      "name": "Sender testen",
+      "description": "Schaltet nacheinander mehrere Sender der Liste und meldet, was die Box anzeigt. Schaltet wirklich um.",
+      "fields": {
+        "entity_id": {
+          "name": "Player",
+          "description": "MagentaTV-Mediaplayer mit laufendem Live-TV."
+        },
+        "start": {
+          "name": "Startposition",
+          "description": "Position in der Senderliste."
+        },
+        "count": {
+          "name": "Anzahl",
+          "description": "Wie viele Sender getestet werden."
+        }
+      }
+    },
+    "inspect_intents": {
+      "name": "MagentaTV-App untersuchen",
+      "description": "Liest technische Hinweise zur MagentaTV-App aus, ohne etwas zu verändern.",
+      "fields": {
+        "entity_id": {
+          "name": "Player",
+          "description": "MagentaTV-Mediaplayer."
+        }
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 """Conservative programme-artwork fallback from published XMLTV guides."""
 from datetime import datetime, timedelta, timezone
 from urllib.request import Request, urlopen
+from .const import USER_AGENT
 from urllib.parse import urlsplit
 import gzip
 import io
@@ -129,7 +130,7 @@ class XMLTVArtwork:
 
     @staticmethod
     def _fetch(url):
-        request=Request(url,headers={"User-Agent":"MagentaTV-HomeAssistant/0.4.5","Accept":"application/gzip,application/xml"})
+        request=Request(url,headers={"User-Agent":USER_AGENT,"Accept":"application/gzip,application/xml"})
         with urlopen(request,timeout=12) as reply:
             data=reply.read(MAX_COMPRESSED+1)
         if len(data)>MAX_COMPRESSED:raise ValueError("XMLTV-Datei zu groß")

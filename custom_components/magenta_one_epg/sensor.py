@@ -7,7 +7,7 @@ async def async_setup_entry(hass,entry,async_add_entities):
     data=hass.data[DOMAIN][entry.entry_id]
     async_add_entities([LiveSensor(entry,data["live"],"sender","MagentaTV One Aktueller Sender"),
       LiveSensor(entry,data["live"],"titel","MagentaTV One Aktuelle Sendung"),
-      BundesligaSensor(entry,data["epg"]), DirectorySensor(entry,data["favorites"])])
+      BundesligaSensor(entry,data["bundesliga"]), DirectorySensor(entry,data["favorites"])])
 
 class LiveSensor(CoordinatorEntity,SensorEntity):
     def __init__(self,entry,coord,key,name):
@@ -25,7 +25,7 @@ class BundesligaSensor(CoordinatorEntity,SensorEntity):
         super().__init__(coord);self._attr_unique_id=entry.entry_id+"_bundesliga"
         self._attr_name=instance_label(entry,"Bundesliga MagentaTV EPG","Bundesliga EPG")
     @property
-    def data(self):return (self.coordinator.data or {}).get("bundesliga",{})
+    def data(self):return self.coordinator.data or {}
     @property
     def native_value(self):return self.data.get("status","wartet")
     @property

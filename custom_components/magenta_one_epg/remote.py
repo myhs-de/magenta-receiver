@@ -2,7 +2,7 @@
 from homeassistant.components.remote import RemoteEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.exceptions import HomeAssistantError
-from .const import DOMAIN, instance_name
+from .const import DOMAIN, instance_name, reachable
 from .remote_keys import make_key_command
 
 async def async_setup_entry(hass,entry,async_add_entities):
@@ -12,14 +12,14 @@ class MagentaRemote(CoordinatorEntity,RemoteEntity):
     _attr_icon="mdi:remote-tv"
     def __init__(self,entry,data):
         super().__init__(data["live"])
+        self.data=data
         self._attr_unique_id=entry.entry_id+"_remote"
         self._attr_name=instance_name(entry)+" Fernbedienung"
         self._attr_device_info={"identifiers":{(DOMAIN,entry.entry_id)},"name":instance_name(entry),
                                 "manufacturer":"Telekom","model":"MagentaTV One"}
-        self.data=data
     @property
     def available(self):
-        return super().available and bool((self.coordinator.data or {}).get("connected"))
+        return super().available and reachable(self.data,self.coordinator.data)
     @property
     def is_on(self):
         return (self.coordinator.data or {}).get("playback") not in (None,"off","unknown")

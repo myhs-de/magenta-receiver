@@ -1,0 +1,4 @@
+pytest-homeassistant-custom-component
+pytest-timeout
+adb-shell==0.4.4
+ruff
