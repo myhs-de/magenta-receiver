@@ -1,0 +1,1 @@
+0.6.10: Strenge, eindeutige Senderbestätigung. Bei unqualifiziertem Namen wie RTL und mehreren Varianten (RTL HD/RTL UHD) wird bewusst keine erfolgreiche Prüfung behauptet. Keine zusätzlichen Abfragen, Entitäten oder Schreibvorgänge.

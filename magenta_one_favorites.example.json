@@ -1,0 +1,20 @@
+{
+  "complete": true,
+  "channels": [
+    {
+      "number": 1,
+      "name": "Das Erste",
+      "quality": "HD"
+    },
+    {
+      "number": 2,
+      "name": "ZDF",
+      "quality": "HD"
+    },
+    {
+      "number": 3,
+      "name": "RTL",
+      "quality": "HD"
+    }
+  ]
+}

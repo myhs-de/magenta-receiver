@@ -1,0 +1,226 @@
+HINWEIS AB 0.6.13
+Senderliste, Senderlogos und Brand-Bilder sind nicht mehr enthalten. Wo unten
+von mitgelieferten 127 Favoriten oder Logos die Rede ist, gilt stattdessen:
+eigene Dateien nach /config/magenta_one_private/ legen (favorites.json und
+logos/<Nummer>.png) und Home Assistant neu starten. Installation ueber HACS:
+siehe README.md.
+
+MAGENTATV 0.5.7 – direkte lokale Verbindung
+======================================================
+Für MagentaTV One (2. Generation) mit aktiviertem ADB-Debugging über TCP.
+
+NEUINSTALLATION
+1. Auf jeder Box USB-/ADB-Debugging aktivieren. Die Box einschalten und die
+   lokale IPv4-Adresse notieren. Idealerweise im Router dauerhaft reservieren.
+   Der übliche TCP-Port ist 5555. Die Integration unterstützt klassisches
+   ADB über TCP mit RSA-Autorisierung, nicht den neueren WLAN-Pairing-Modus
+   mit dynamischem TLS-Port. Den Debugging-Port niemals ins Internet freigeben.
+2. ZIP entpacken. Ordner custom_components/magenta_one_epg nach
+   /config/custom_components/ kopieren. Bei Updates denselben Ordner ersetzen
+   (technischer Domainname bleibt unverändert; Anzeigename jetzt MagentaTV). Home Assistant neu starten.
+3. Einstellungen > Geräte & Dienste > Integration hinzufügen > MagentaTV.
+   Eingaben: Name (z. B. Magenta TV Wohnzimmer), lokale IP-Adresse, Port 5555.
+   Beim ersten Verbinden die Debugging-Anfrage auf dem Fernseher bestätigen
+   und "Immer zulassen" wählen. Wenn der erste Versuch abläuft, erneut versuchen.
+   Die Python-Abhängigkeit adb-shell installiert HA automatisch; kein ADB-Server,
+   keine zusätzliche Android TV Remote- oder Android Debug Bridge-Integration nötig.
+4. Für jede weitere Box Eintrag hinzufügen und einen eigenen Namen und ihre
+   IP-Adresse eingeben. Schlüssel, ADB-Verbindung und Favoritenspeicher sind
+   getrennt. Die Boxen werden nicht gemeinsam gesteuert.
+5. Im Dashboard eine Media-Control-Karte hinzufügen. Beispiel:
+   type: media-control
+   entity: media_player.magenta_tv_wohnzimmer
+   HA vergibt tatsächliche IDs; bei Namenskonflikten bitte in der Entitätenliste prüfen.
+
+UPGRADE
+Alte Einträge (0.3.x) können weiter mit ihren bisher verwendeten Entitäten
+funktionieren. Falls direkte IP-Verbindung gewünscht: nicht dieselbe Box
+gleichzeitig über die alte ADB-Integration und die neue direkte ADB-Verbindung
+betreiben (ADB-Verbindungen können sich gegenseitig stören). Alte eigene
+Integrationseinträge erst dann entfernen, wenn du ihre bestehenden Dashboard-
+Verknüpfungen und Favoritendaten nicht mehr brauchst. Für die direkte Variante
+einen neuen Eintrag erstellen; alte Entitäts-IDs bleiben nicht automatisch gleich.
+Die vollständig aus dem bereitgestellten MagentaTV-Web-PDF ausgelesenen 127
+Favoriten (08.12.2026) sind als Startliste für beide Boxen enthalten.
+Bereits erfolgreich gespeicherte individuelle Importe haben Vorrang.
+Dazu ist kein Importbutton und keine Navigation auf dem Fernseher nötig.
+
+FAVORITEN
+Die Web-Startliste mit Kanalnummern 1–127 ist sofort im Media Player verfügbar,
+wenn keine vollständige individuelle Liste gespeichert ist. Der frühere
+Importbutton wird entfernt; keine Navigation oder Scan am Fernseher nötig.
+Die Liste ist eine Momentaufnahme, nicht automatisch mit dem Konto synchronisiert.
+Über source_list oder media_player.select_source (data: source: "2 - ZDF HD")
+den Sender auswählen. Eindeutige alte Namen und Nummern-Labels bleiben gültig.
+HD/UHD gemäß bestätigter Senderqualität (keine Messung der Streamauflösung).
+Der laufende Sender wird auf dasselbe Listenlabel abgebildet. Bei nicht
+unterscheidbaren Varianten (z. B. RTL ohne Qualitätsangabe) bleibt die
+Kanalnummer unbekannt, statt einen falschen Sender zu markieren.
+sender_roh enthält weiterhin die Original-Angabe der Box.
+Der Medienbrowser enthält ausschließlich Live TV und installierte Apps.
+Live TV bleibt der Name der MagentaTV-Hauptapp und erhält deren offizielles Play-Store-App-Icon. Der Google Play Store selbst verwendet das Icon der offiziellen Website. Interne Apps ohne öffentliche Store-Seite können ohne Logo erscheinen.
+App-Erkennung pro Box über Android, standardmäßig alle 30 Minuten. Bei einem Senderwechsel
+aus einer App versucht die Box zuerst, Live-TV zu öffnen. Die tatsächliche
+App- und Live-TV-Navigation muss auf dem jeweiligen Gerät geprüft werden.
+
+BILD UND STATUS
+Sender und aktuelle Sendung direkt aus Android MediaSession (bereits an einer
+MagentaTV One bestätigt). EPG, Bild und nächste Sendung aus der inoffiziellen
+öffentlichen MagentaTV-Webschnittstelle. Bild erscheint direkt im Media-Player,
+wenn die richtige Sendung und ein Bild gefunden wurden. Bei fehlenden
+MagentaTV-Bildern werden zusätzlich DE-Magenta und EPGShare Deutschland
+(XMLTV, gemeinsamer Cache) auf dieselbe Sendung und Sendezeit geprüft.
+Fehlt ein eindeutiges Bild, wird bei bekannten Favoriten das Senderlogo
+aus dem gelieferten Web-PDF direkt im Media Player als Ersatz angezeigt.
+epg_bild_status, epg_bild_quelle, epg_bild_fehler und media_bild_typ
+unterscheiden tatsächliche Programmbilder von Senderlogos.
+Die externen XMLTV-Quellen wurden nicht live aus HA getestet; Verfügbarkeit
+und Bildabdeckung wechseln. Der normale MagentaTV-EPG bleibt unabhängig. Diagnose-Sensoren und
+optionale Bundesliga-EPG-Zuordnung bleiben enthalten.
+Lautstärkebereich und Stummschaltung werden aus Android ausgelesen; Funktionen
+werden nur angeboten, wenn die passenden Daten verfügbar sind.
+Power und Mediensteuerung über Android-Tasten. Die neue Fernbedienungsentität
+wird automatisch je Box erstellt. Beispiel in Entwicklerwerkzeuge > Aktionen:
+
+  action: remote.send_command
+  target:
+    entity_id: remote.magenta_receiver_fernbedienung
+  data:
+    command: [HOME]
+
+Weitere Tasten: BACK, MENU, EPG, UP, DOWN, LEFT, RIGHT, OK, LIVE_TV,
+CHANNEL_UP, CHANNEL_DOWN, VOLUME_UP, VOLUME_DOWN, MUTE, PLAY, PAUSE,
+PLAY_PAUSE, STOP, REWIND, FAST_FORWARD, INFO, SETTINGS, RED, GREEN,
+YELLOW, BLUE, 0–9. Die tatsächlich vergebene Entitäts-ID bitte prüfen.
+EPG, Menüs, farbige Tasten usw. sind Android-Tasten; ihre Interpretation
+ist von der App und Firmware abhängig. Dauerhaftes Halten beliebiger Länge
+ist nicht garantiert (Android-Standard-Langdruck).
+ Wenn die Box in Standby den
+ADB-Port abschaltet, ist sie nicht erreichbar und kann darüber nicht geweckt
+werden; dies hängt vom Gerät ab. Lautstärke eines separaten Fernsehers/AV-Receivers
+wird nicht zwingend mitgesteuert. PVR-Aufnahmen sind noch nicht integriert.
+
+NEUE OPTIONEN
+Einstellungen > Geräte & Dienste > MagentaTV > Konfigurieren.
+IP-Adresse, Port und Abfrageintervalle einstellen (standardmäßig 5 Sekunden
+Live-Status und 3 Minuten EPG). Eine Änderung lädt nur diesen Box-Eintrag
+neu. ADB-Statusabfragen verbinden sich nach Fehlern erneut; Wiederholung
+mit Wartezeit bis 60 Sekunden. Tasten werden bei einem Fehler nicht
+automatisch erneut gesendet.
+Die Box meldet App-Titel und weitere Metadaten nur, wenn die Vordergrund-App
+sie in der aktiven Android MediaSession wirklich bereitstellt.
+Alle erkannten installierten Apps werden im Hintergrund zusätzlich über ihre
+öffentliche Google-Play-Store-Seite geprüft (nur Paket-ID; kein Login).
+Geprüfte Kurzbezeichnungen und Google-Play-Icon-URLs sind für die bekannten
+Dienste vorab hinterlegt, unter anderem RaiPlay, Play SRF und HBO Max.
+Nachträgliche Online-Ergebnisse ergänzen bzw. aktualisieren die Logos.
+Das Bild im Player und Medienbrowser wechselt mit der App. Der Abgleich
+blockiert weder ADB noch EPG. Unbekannte Apps ohne öffentliche Store-Seite
+können nicht zuverlässig benannt werden. Ohne Internet können externe
+Icons nicht geladen werden. Die Attribute apps_ohne_logo, apps_ohne_namen
+und app_katalog_geprueft zeigen die noch nicht ermittelten Apps.
+EPG-Bildreihenfolge: MagentaTV, XMLTV-Fallback, optional TVmaze-Serienbild
+(exakter eindeutiger Titel), Senderlogo. TVmaze ist kein episode-genaues
+EPG-Bild, die Bildquelle und Attribution sind in den Attributen sichtbar.
+App-Titel werden bei aktivierter TVmaze-Option ebenfalls dort angefragt;
+diese Option kann je Box deaktiviert werden.
+
+EINFACHE FAVORITENLISTE
+Die eingebauten 127 persönlichen Sender bleiben der Standard. Kein Login und
+keine manuelle Einrichtung. Eine öffentlich dokumentierte Schnittstelle zur
+persönlichen Online-Favoritenliste ist nicht verifiziert; sie wird nicht
+automatisch aus dem MagentaTV-Konto geladen.
+Optional (nur wenn gewünscht): die Beispieldatei magenta_one_favorites.example.json
+als /config/magenta_one_favorites.json kopieren und die Option
+"Lokale Favoritendatei automatisch übernehmen" aktivieren. Die Datei wird
+alle 60 Sekunden validiert; die letzte gültige Liste bleibt bei Fehlern erhalten.
+Keine Scan-Funktion und kein Importbutton, keine Änderung an der echten Box-Liste.
+Die Datei muss die tatsächliche Sendernummerierung der Box wiedergeben.
+
+UPDATES UND HACS
+Ab HA 2026.3 erscheinen die mitgelieferten lokalen Brand-Bilder (Telekom-T aus
+dem bereitgestellten Senderlisten-PDF und MagentaTV-Schriftzug) in der
+Integrationsübersicht. Bei älteren HA-Versionen ist diese Funktion nicht unterstützt.
+Konfiguration und die optionale Senderdatei können ohne vollständigen
+Home-Assistant-Neustart aktualisiert werden. Das Update von Python-Code
+braucht weiterhin einen HA-Neustart (kein experimentelles Hot-Patching).
+Die ZIP enthält eine für HACS vorbereitete Ordnerstruktur und ein lokales
+Vorbereitungsskript. HACS benötigt zusätzlich ein eigenes privates
+GitHub-Repository; siehe README.md. Es wurde kein Repository veröffentlicht.
+
+OPTIONAL BUNDESLIGA
+Die bisherige Bundesliga-Zuordnung bleibt unverändert. Dieses Update
+enthält kein neues Bundesliga-Backup-Package.
+Der primäre Eintrag erzeugt den bisherigen Bundesliga-Sensor. Vorhandene
+OneFootball-Anbindung, offizieller Sky-Plan und manueller Backup bleiben erhalten.
+
+TESTSTATUS
+Python-Syntax, JSON, ZIP, ADB-MediaSession-Parser anhand früherer tatsächlicher
+Box-Ausgabe, simulierte direkte TCP-ADB-API und Status-/Lautstärkeauswertung,
+Favoriten und EPG-Tests. Die tatsächliche RSA-Anmeldung, Power-/Lautstärkebefehle,
+Kanalwechsel, App- und Fernbedienungsfunktionen sowie EPG-Bilder müssen auf echten Boxen in HA
+getestet werden. Die Online-EPG-Verfügbarkeit ist nicht garantiert.
+API-Grundlage: https://github.com/iptv-org/epg/tree/master/sites/www.magenta.tv
+ADB-Bibliothek: https://adb-shell.readthedocs.io/en/stable/
+
+
+NEU IN 0.5.3
+- Hauptmenü Medien bleibt Live TV und installierte Apps. Live TV lässt sich
+  öffnen: Senderkacheln mit Logos; ein Sender zeigt aktuelle und kommende
+  Sendungen (6 Stunden). Die Vorschau fragt nur den geöffneten Sender ab.
+- Google-Play-App-Icons werden lokal gespeichert und bei Ausfall weiter
+  angezeigt. Wenn es keine öffentliche Store-Seite gibt, wird versuchsweise
+  ein eindeutig benannter PNG-Launcher-Icon aus dem eigenen installierten APK
+  gelesen. Kein Root, kein vollständiger APK-Download, keine Bildschirmnavigation.
+  Adaptive/Vektor-Icons und nicht lesbare APK-Ressourcen sind nicht garantiert.
+- Normale Abfrage 5 Sekunden, Standby 30 Sekunden (konfigurierbar), Verbindungs-
+  fehler mit Backoff. Befehle lösen weiterhin eine sofortige Statusabfrage aus.
+- Optional: pro Box eine eigene Favoriten-JSON in /config wählen. Beispiel-
+  datei enthält die 127 bekannten Favoriten. Geänderte vollständige Datei
+  wird automatisch übernommen; ungültige Datei überschreibt die Liste nicht.
+  Achtung: MagentaTV-Konto-Favoriten werden nicht direkt synchronisiert, da
+  keine verifizierte zugängliche Favoriten-Schnittstelle vorhanden ist.
+- Neue Boxen können via mDNS (_adb._tcp.local.) vorgeschlagen werden, wenn sie
+  den klassischen ADB-Dienst ankündigen. IP-Eingabe bleibt immer möglich.
+  Jede Box wird erst nach Bestätigung und erfolgreicher MagentaTV-App-Prüfung
+  eingerichtet. Der moderne TLS-Pairing-Modus bleibt nicht unterstützt.
+- Reparaturmeldungen unter Einstellungen > System > Reparaturen ab 5 Minuten
+  anhaltender Verbindung-/EPG-/Dateistörung; sie verschwinden nach Erholung.
+- Bestehender Bundesliga-EPG bleibt erhalten. Kein neues Backup-Package.
+- HACS-Dateistruktur vorbereitet; keine öffentliche Veröffentlichung.
+
+NEU IN 0.5.4 – ausschließlich Streaming-Metadaten
+Aktive Android-MediaSession: Medientitel, explizite Serien-/Staffel-/Folgen-
+Angaben, Position und Dauer (wenn verfügbar), Wiedergabestatus. Home Assistant
+nutzt die Standardattribute media_title, media_series_title, media_season,
+media_episode, media_duration, media_position und media_position_updated_at.
+Die Position ist in Sekunden; Androids zuletzt gemeldeter Zeitstempel wird
+anhand der Geräte-Uptime umgerechnet. Kein geratener Fortschritt oder erfundene
+Staffel. Viele Android-TV-Apps geben nur einen Titel und die Position aus;
+Dauer und Staffel/Folge sind dann ggf. nicht verfügbar. Keine neuen Entitäten,
+keine neuen Dienste oder externen Metadatenquellen.
+
+
+EPG-Bildquellen ab 0.6.6
+TV Movie ist die erste Ersatzquelle. Titel, Sender und Sendezeit müssen
+übereinstimmen. Bildreihenfolge: MagentaTV, TV Movie, DE-Magenta, EPGShare,
+TVmaze (Episode/Serie), Senderlogo. TV SPIELFILM ist entfernt. Der EPG und der aktuelle Titel bleiben weiterhin MagentaTV/ADB.
+Der öffentliche Webabruf ist nicht garantiert; bei Störung bleiben die
+anderen Bildquellen aktiv. Keine Änderung an Sendern, Apps oder Steuerung.
+
+
+NEU IN 0.5.7 – sparsame Home-Assistant-Aktualisierung
+- EPG und Programm-/Serienbilder werden ausschließlich im RAM zwischen-
+  gespeichert. Kein neues Verzeichnis, keine Bilddateien auf der SD-Karte.
+  Beide Boxen teilen einen EPG-Client und einen maximal 16 MiB großen
+  Bildcache (40 Bilder, höchstens 3 MiB pro Bild).
+- Bild-URL wird beim ersten Gebrauch durch echten Bildabruf geprüft; die
+  empfangenen Bytes werden sofort wiederverwendet. Bei defekten URLs wird
+  die nächste Quelle versucht (MagentaTV zuerst, TV Movie danach).
+  Keine Vorab-Downloads für alle Sender. Nach Neustart ist der Cache leer.
+- DataUpdateCoordinator mit always_update=False: unveränderte Daten lösen
+  keine Zustandsaktualisierung aus. Wiedergabefortschritt nutzt Home Assistants
+  stabilen Zeitanker; der Prozentwert bleibt auf der letzten gemeldeten
+  Streaming-Position. Ein unveränderter App-Katalog wird nicht erneut
+  gespeichert. Die bestehenden App-Logo-Dateien und Einstellungen bleiben
+  erhalten. Recorder-Konfiguration wird nicht verändert.

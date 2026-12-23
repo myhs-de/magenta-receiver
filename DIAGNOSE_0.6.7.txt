@@ -1,0 +1,22 @@
+MagentaTV 0.6.7 – manuelle Android-Intent-Diagnose
+
+Installation: Inhalt der ZIP nach /config/ kopieren, vorhandene Dateien ersetzen,
+Home Assistant neu starten.
+
+Home Assistant → Entwicklerwerkzeuge → Aktionen
+Aktion: magenta_one_epg.inspect_intents
+Antwort anzeigen aktivieren (falls angeboten).
+
+YAML:
+action: magenta_one_epg.inspect_intents
+data:
+  entity_id: media_player.magenta_receiver
+
+Die Aktion ist ausschließlich lesend (pm path / dumpsys package) und
+verändert weder Sender noch Einstellungen. Sie liefert gefilterte Treffer
+zu Android-Intents, Deep Links und Kanälen. Kein zusätzlicher Poll,
+keine zusätzliche Entität und keine dauerhafte Diagnose-Datei.
+
+Die Ergebnisse hier im Chat teilen. Ein Treffer ist kein Beweis, dass
+MagentaTV einen Sender direkt öffnen kann; das erfordert ggf. einen
+separaten Test.

@@ -1,0 +1,69 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MagentaTV",
+        "description": "Gib Name und lokale IP-Adresse der Box ein. USB-/ADB-Debugging muss aktiviert sein. Bestätige die ADB-Verbindung direkt am Fernseher (dauerhaft zulassen).",
+        "data": {
+          "name": "Name des Media-Players",
+          "host": "IP-Adresse der MagentaTV One",
+          "port": "ADB-Port (normalerweise 5555)"
+        }
+      }
+    },
+    "error": {
+      "invalid_entities": "Bitte zwei verschiedene vorhandene Entitäten auswählen.",
+      "already_used": "Eine dieser Entitäten ist bereits einer anderen MagentaTV-Box zugeordnet.",
+      "duplicate_name": "Dieser Playername ist bereits vergeben.",
+      "invalid_name": "Bitte einen Namen eingeben.",
+      "invalid_host": "Bitte eine gültige lokale IPv4-Adresse eingeben.",
+      "not_magenta": "Auf diesem Gerät wurde die MagentaTV-App nicht gefunden.",
+      "cannot_connect": "ADB-Verbindung fehlgeschlagen. IP, Port und Debugging prüfen. Falls am TV eine Berechtigungsanfrage erscheint, bestätigen und erneut versuchen."
+    },
+    "abort": {
+      "already_configured": "Diese MagentaTV One ist bereits eingerichtet.",
+      "not_magenta": "Kein unterstützter lokaler ADB-Dienst."
+    },
+    "flow_title": "{name}"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MagentaTV – Einstellungen",
+        "description": "Änderungen laden nur diese Box neu. Optional je Box eine vollständige Favoriten-JSON wählen. TVmaze erhält nur den Sendungstitel.",
+        "data": {
+          "host": "IP-Adresse der Box",
+          "port": "ADB-Port",
+          "poll_seconds": "Statusintervall (Sekunden)",
+          "epg_minutes": "EPG-Intervall (Minuten)",
+          "app_minutes": "App-Liste (Minuten)",
+          "extra_artwork": "TVmaze-Serienbilder als Ersatz zulassen",
+          "favorites_file": "Lokale Favoritendatei automatisch übernehmen",
+          "standby_seconds": "Statusintervall im Standby (Sekunden)",
+          "favorites_path": "Favoritendatei (Dateiname in /config)"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Ungültige lokale IPv4-Adresse",
+      "already_used": "Box ist bereits eingerichtet",
+      "not_magenta": "Keine MagentaTV-App gefunden",
+      "cannot_connect": "ADB-Verbindung fehlgeschlagen",
+      "invalid_favorites_path": "Nur ein JSON-Dateiname in /config, ohne Unterordner."
+    }
+  },
+  "issues": {
+    "connection": {
+      "title": "MagentaTV: Verbindung unterbrochen",
+      "description": "{name}: Die ADB-Verbindung ist seit mindestens fünf Minuten gestört. Prüfe Stromversorgung, IP und Debugging. Die Integration versucht automatisch eine Wiederverbindung."
+    },
+    "epg": {
+      "title": "MagentaTV: Programmführer nicht verfügbar",
+      "description": "{name}: Der EPG ist seit mindestens fünf Minuten fehlerhaft. Der Sender und die Sendung werden weiterhin von der Box gelesen."
+    },
+    "favorites": {
+      "title": "MagentaTV: Favoritendatei fehlerhaft",
+      "description": "{name}: Die lokale Favoritendatei fehlt oder ist ungültig. Die zuletzt gültige Liste bleibt erhalten."
+    }
+  }
+}

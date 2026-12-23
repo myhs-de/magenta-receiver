@@ -1,0 +1,1 @@
+Version 0.6.12: Bei erkannter Senderfamilie ohne eindeutige HD/UHD-Unterscheidung wird kein irrefuehrender Fehler mehr ausgegeben. Die Qualitaet bleibt unbestaetigt. Andere Sender werden weiterhin geprueft. Sendertest und Diagnose aus 0.6.11 bleiben erhalten.

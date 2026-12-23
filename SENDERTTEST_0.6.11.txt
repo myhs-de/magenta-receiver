@@ -1,0 +1,17 @@
+Manueller Sendertest (Version 0.6.11)
+
+Entwicklerwerkzeuge > Aktionen:
+
+action: magenta_one_epg.test_channels
+data:
+  entity_id: media_player.magenta_receiver
+  start: 1
+  count: 5
+
+Die Aktion schaltet bis zu 10 Sender pro Aufruf und gibt die tatsächlichen
+Rückmeldungen direkt als Aktionsantwort zurück. Für alle 127 Sender wiederholen
+mit start: 6, 11, 16 usw. Bei count: 10: start 1, 11, 21 usw.
+
+Nur bei eingeschaltetem Receiver und aktivem Live-TV starten.
+Keine automatischen Tests, keine zusätzlichen Entitäten, keine Dateien.
+HD/UHD bleibt bei unqualifizierter Rückmeldung mehrdeutig.
