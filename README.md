@@ -100,7 +100,7 @@ Channel list, station logos and the MagentaTV wordmark are no longer part of the
 Personal favourites are always used. The provider's standard channel list is now opt-in, because its numbers do not match the favourites on the receiver. The last loaded favourites are kept if the file goes missing.
 
 ## 0.8.0
-Optional: load the favourites from your own Telekom account. Open the integration's options, choose the sign-in with a code and confirm it on telekom.de/tv-login. You see a comparison with your current list before anything changes. The list is then synchronised daily and with a button; any failure keeps the last valid list.
+Optional: load the favourites from your own Telekom account. Open the integration's options, choose the sign-in with a code and confirm it on telekom.de/tv-login. You see the detected order before anything changes. The list is then synchronised daily and with a button; any failure keeps the last valid list.
 
 - No password is stored, only an access key in Home Assistant's `.storage` folder (included in backups). Disconnecting deletes it.
 - Only the favourites are read; nothing in the account is changed. A device named "Home Assistant" may appear there and count towards the device limit.
@@ -110,4 +110,4 @@ Optional: load the favourites from your own Telekom account. Open the integratio
 The order of the account favourites is detected by comparison with your known channel list, because the stored position can be missing, repeated or kept in the personal channel list. Failures now describe the structure of the reply (no channels or account data).
 
 ## 0.8.2
-If the account does not state a clear channel order, you choose the one that matches your TV from the possible orders. The provider's standard list is no longer used for comparison.
+If the account does not state a clear channel order, you choose the one that matches your TV from the possible orders. The account is read independently of any earlier channel list. The list is cached in Home Assistant: restarts and channel changes never contact Telekom, only the daily synchronisation and the button do.

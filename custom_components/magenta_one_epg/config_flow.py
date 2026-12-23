@@ -7,9 +7,8 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from .account import (LOGIN_PAGE, AccountError, LoginPending, TelekomAccount, best_mode,
-                      compare, examples, get_account, readings)
-from .favorites import initial_favorites
+from .account import (LOGIN_PAGE, AccountError, LoginPending, TelekomAccount, examples,
+                      get_account, readings)
 from homeassistant.helpers.selector import (SelectOptionDict, SelectSelector, SelectSelectorConfig,
                                             SelectSelectorMode)
 from .const import DOMAIN, CONF_NAME, CONF_PRIMARY, CONF_HOST, CONF_PORT, CONF_KEY_ID, CONF_SERIAL, CONF_MACS, instance_name, option
@@ -115,7 +114,6 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
     _client=None
     _code=None
     _readings=None
-    _known=None
 
     async def async_step_init(self,user_input=None):
         connected=(await get_account(self.hass)).connected
@@ -165,21 +163,10 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
             found=await self._client.favorites()
             directory=await self._directory()
         except AccountError as exc:return self._account_failed(exc)
-        current=self._known_favorites()
-        mode=best_mode(found,directory,current)
-        self._readings=readings(found,directory,mode)
+        self._readings=readings(found,directory)
         if not self._readings:
             return self._account_failed(AccountError("Sender zuordnen","kein Sender erkannt; "+self._client.shape))
-        self._known=current
         return await self.async_step_account_confirm()
-
-    def _known_favorites(self):
-        """A personal list to compare with; the standard order proves nothing."""
-        own=initial_favorites(None,None)["channels"]
-        if own:return own
-        data=self.hass.data.get(DOMAIN,{}).get(self.config_entry.entry_id)
-        shown=(data["favorites"].data or {}) if data else {}
-        return [] if shown.get("quelle")=="MagentaTV-Senderverzeichnis" else shown.get("channels",[])
 
     async def _directory(self):
         from .programme_cache import get_shared
@@ -191,14 +178,12 @@ class MagentaOptionsFlow(config_entries.OptionsFlowWithReload):
         if user_input is None:
             mode,rows,unknown=self._readings[0]
             labels=examples(self._readings)
-            if self._known:
-                labels=[f"{label} ({compare(row[1],self._known)[0]}/{len(row[1])} ✓)" for label,row in zip(labels,self._readings,strict=True)]
             schema=vol.Schema({vol.Required("order",default=mode):SelectSelector(SelectSelectorConfig(
                 options=[SelectOptionDict(value=row[0],label=label) for row,label in zip(self._readings,labels,strict=True)],
                 mode=SelectSelectorMode.LIST))}) if len(choices)>1 else vol.Schema({})
             return self.async_show_form(step_id="account_confirm",data_schema=schema,description_placeholders={
-                "total":str(len(rows)),"known":str(len(self._known)),
-                "same":str(compare(rows,self._known)[0]),"unknown":str(unknown)})
+                "total":str(len(rows)),"unknown":str(unknown),
+                "first":", ".join(f"{row['number']} = {row['name']}" for row in rows[:8])})
         mode=user_input.get("order",self._readings[0][0])
         await (await get_account(self.hass)).connect(self._client,mode,choices[mode][0])
         return self._finish_account()

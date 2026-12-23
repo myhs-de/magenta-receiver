@@ -19,7 +19,6 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
 from .api import numeric_id
-from .channels import channel_identity
 from .const import DOMAIN, USER_AGENT
 
 _LOGGER = logging.getLogger(__name__)
@@ -304,8 +303,8 @@ def _with_personal_number(data, offset):
     return [(numbers[station] + offset, station) for _, station in data["favorites"]]
 
 
-# How stored entries become channel numbers is not documented. All sensible
-# readings are compared with the known list; the first one wins a tie.
+# How stored entries become channel numbers is not documented. If several
+# sensible readings differ, the user picks the one that matches the TV.
 NUMBERING = {
     "position": lambda data, stations: _by_index(data["favorites"]),
     "index": lambda data, stations: _by_index(data["favorites"], 0),
@@ -349,35 +348,17 @@ def build_channels(data, directory, mode):
     return rows, unknown
 
 
-def compare(rows, current):
-    """Channels with the same station on the same number."""
-    old = {int(row["number"]): channel_identity(row["name"]) for row in current}
-    changed = [row for row in rows if old.get(row["number"]) != channel_identity(row["name"])]
-    return len(rows) - len(changed), changed
+def readings(data, directory):
+    """All different channel lists the account data can mean, the likeliest first.
 
-
-def best_mode(data, directory, current):
-    """The reading that agrees best with the list already known to be right."""
-    def agreement(mode):
-        rows, _ = build_channels(data, directory, mode)
-        if not rows:
-            return -1
-        # Counts missing and surplus channels too, so a huge list cannot win.
-        return 2 * compare(rows, current)[0] / (len(rows) + len(current))
-
-    scores = {mode: agreement(mode) for mode in NUMBERING}
-    stored = max(("position", "index", "index+1"), key=scores.get)
-    best = max(scores, key=scores.get)
-    # A clear stored position beats chance matches after the user re-sorted the
-    # favourites. Only near-complete agreement speaks for another reading.
-    return best if scores[stored] < 0 or scores[best] >= 0.8 else stored
-
-
-def readings(data, directory, best):
-    """All different channel lists the account data can mean, the best one first."""
+    Deliberately without looking at any earlier list: favourites may have changed.
+    """
     found, seen = [], set()
-    for mode in sorted(NUMBERING, key=lambda name: name != best):
-        if mode.startswith("personal_list") and data["favorites"] and mode != best:
+    clear = _by_index(data["favorites"]) is not None
+    for mode in NUMBERING:
+        if clear and mode not in ("position", "index", "index+1"):
+            continue  # The account states the position: nothing to guess.
+        if mode.startswith("personal_list") and data["favorites"]:
             continue
         rows, unknown = build_channels(data, directory, mode)
         key = tuple((row["number"], row["name"]) for row in rows)

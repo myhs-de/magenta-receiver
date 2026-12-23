@@ -7,7 +7,7 @@ import pytest
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.magenta_one_epg.account import AccountError, TelekomAccount, _trusted, best_mode, build_channels, get_account
+from custom_components.magenta_one_epg.account import AccountError, TelekomAccount, _trusted, get_account, readings
 
 from .conftest import CHANNELS, DOMAIN
 from .test_magenta import FAVORITES_LABELS, PLAYER, favorites, parts, reload, sources  # noqa: F401
@@ -137,7 +137,8 @@ async def test_login_preview_and_takeover(hass, favorites, entry, telekom, hass_
     telekom.names = ["RTL", "ZDF", "Das Erste", "NITRO"]
     result = await submit(hass, result)
     values = result["description_placeholders"]
-    assert (values["total"], values["same"], values["known"]) == ("4", "1", "3")
+    assert values["total"] == "4"
+    assert values["first"].startswith("1 = RTL, 2 = ZDF")
     # Nothing is stored or changed before the confirmation.
     assert DOMAIN + ".account" not in hass_storage
     assert sources(hass) == FAVORITES_LABELS
@@ -217,7 +218,6 @@ async def test_settings_still_available(hass, entry, telekom):
 
 
 DIRECTORY = [{"id": str(n), "station": str(9000 + n), "name": name, "number": n} for n, name in CHANNELS.items()]
-KNOWN = [{"number": 1, "name": "RTL"}, {"number": 2, "name": "Das Erste"}, {"number": 3, "name": "ZDF"}]
 
 
 @pytest.mark.parametrize(("found", "personal", "mode"), [
@@ -227,18 +227,59 @@ KNOWN = [{"number": 1, "name": "RTL"}, {"number": 2, "name": "Das Erste"}, {"num
     ([(0, "9001"), (0, "9002"), (0, "9003")], [(0, "9003"), (1, "9001"), (2, "9002"), (3, "9012")], "personal_order"),
     ([], [(1, "9003"), (2, "9001"), (3, "9002"), (4, "9012")], "personal_list"),
 ])
-def test_order_is_taken_from_known_list(found, personal, mode):
-    data = {"favorites": found, "personal": personal}
-    assert best_mode(data, DIRECTORY, KNOWN) == mode
-    rows, unknown = build_channels(data, DIRECTORY, mode)
+def test_order_comes_only_from_the_account(found, personal, mode):
+    best, rows, unknown = readings({"favorites": found, "personal": personal}, DIRECTORY)[0]
+    assert best == mode
     assert [row["name"] for row in rows][:3] == ["RTL", "Das Erste", "ZDF"]
     assert not unknown
 
 
-def test_gaps_in_numbers_are_kept():
-    data = {"favorites": [(2, "9002"), (5, "9003")], "personal": []}
-    assert best_mode(data, DIRECTORY, [{"number": 2, "name": "ZDF"}, {"number": 5, "name": "RTL"}]) == "index"
-    assert best_mode(data, DIRECTORY, [{"number": 3, "name": "ZDF"}, {"number": 6, "name": "RTL"}]) == "index+1"
+def test_clear_position_needs_no_choice():
+    data = {"favorites": [(2, "9002"), (0, "9003"), (1, "9001")], "personal": []}
+    found = [mode for mode, _, _ in readings(data, DIRECTORY)]
+    assert found == ["position"]
+
+
+async def test_list_is_cached_and_works_offline(hass, favorites, entry, telekom):  # noqa: F811
+    telekom.names = ["ZDF", "RTL", "Das Erste"]
+    await submit(hass, await connect(hass, entry, telekom))
+    expected = sources(hass)
+    requests = len(telekom.log)
+    for _ in range(3):  # like several restarts, with a fresh read from storage
+        hass.data.pop(DOMAIN + "_account")
+        await reload(hass, entry)
+        await parts(hass, entry)["live"].async_refresh()
+        assert sources(hass) == expected
+    assert len(telekom.log) == requests
+    # Even when due, a failing service leaves the cached list in place.
+    account = await get_account(hass)
+    account.state["checked"] = "2020-01-01T00:00:00+00:00"
+    telekom.failure = "http"
+    await parts(hass, entry)["refresh_account"]()
+    assert sources(hass) == expected
+    failed = len(telekom.log)
+    await parts(hass, entry)["refresh_account"]()
+    assert len(telekom.log) == failed  # no immediate repetition
+
+
+@pytest.mark.parametrize("options", [{}])
+async def test_later_changes_follow_the_chosen_order(hass, favorites, entry, telekom):  # noqa: F811
+    telekom.index = lambda i: 0
+    telekom.names = ["ZDF", "RTL", "Das Erste"]
+    result = await connect(hass, entry, telekom)
+    await hass.config_entries.options.async_configure(result["flow_id"], {"order": "listed"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sources(hass) == ["1 - Das Erste HD", "2 - RTL", "3 - ZDF HD"]
+    account = await get_account(hass)
+    for names, expected in (
+        (["NITRO", "ZDF", "RTL", "Das Erste"], ["1 - Das Erste HD", "2 - RTL", "3 - ZDF HD", "4 - NITRO HD"]),
+        (["NITRO", "ZDF", "Das Erste"], ["1 - Das Erste HD", "2 - ZDF HD", "3 - NITRO HD"]),
+    ):
+        telekom.names = names
+        account.state["checked"] = "2020-01-01T00:00:00+00:00"
+        await parts(hass, entry)["refresh_account"]()  # the daily run, no button
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert sources(hass) == expected
 
 
 async def test_repeated_index_uses_personal_list(hass, favorites, entry, telekom):  # noqa: F811
@@ -247,7 +288,7 @@ async def test_repeated_index_uses_personal_list(hass, favorites, entry, telekom
     telekom.names = ["ZDF", "RTL", "Das Erste"]
     result = await connect(hass, entry, telekom)
     values = result["description_placeholders"]
-    assert (values["same"], values["total"]) == ("3", "3")
+    assert values["total"] == "3"
     assert options_of(result)[0]["value"] == "personal_order"
 
 
@@ -261,7 +302,6 @@ async def test_user_chooses_order_without_own_list(hass, entry, telekom):
     telekom.index = lambda i: 0
     telekom.names = ["ZDF", "RTL", "Das Erste"]  # delivered in reverse
     result = await connect(hass, entry, telekom)
-    assert result["description_placeholders"]["known"] == "0"
     choices = {row["value"]: row["label"] for row in options_of(result)}
     assert choices["listed"] == "2 = RTL, 3 = ZDF"
     assert choices["standard_order"] == "2 = ZDF, 3 = RTL"
@@ -276,7 +316,7 @@ async def test_separate_items_and_text_index(hass, favorites, entry, telekom):  
     telekom.separate = True
     telekom.index = str
     result = await connect(hass, entry, telekom)
-    assert result["description_placeholders"]["same"] == "3"
+    assert result["description_placeholders"]["first"] == "1 = RTL, 2 = Das Erste, 3 = ZDF"
 
 
 async def test_empty_lists_explain_structure(hass, favorites, entry, telekom):  # noqa: F811
