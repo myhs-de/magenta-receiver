@@ -373,6 +373,29 @@ def best_mode(data, directory, current):
     return best if scores[stored] < 0 or scores[best] >= 0.8 else stored
 
 
+def readings(data, directory, best):
+    """All different channel lists the account data can mean, the best one first."""
+    found, seen = [], set()
+    for mode in sorted(NUMBERING, key=lambda name: name != best):
+        if mode.startswith("personal_list") and data["favorites"] and mode != best:
+            continue
+        rows, unknown = build_channels(data, directory, mode)
+        key = tuple((row["number"], row["name"]) for row in rows)
+        if rows and key not in seen:
+            seen.add(key)
+            found.append((mode, rows, unknown))
+    return found
+
+
+def examples(found, count=8):
+    """Short labels made of the numbers on which the lists differ."""
+    lists = [{row["number"]: row["name"] for row in rows} for _, rows, _ in found]
+    numbers = sorted(set().union(*lists))
+    different = [n for n in numbers if len({names.get(n) for names in lists}) > 1]
+    shown = (different or numbers)[:count]
+    return [", ".join(f"{n} = {names.get(n, '–')}" for n in shown) for names in lists]
+
+
 class AccountFavorites:
     """One Telekom account for all receivers."""
 

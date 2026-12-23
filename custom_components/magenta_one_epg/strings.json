@@ -58,7 +58,10 @@
       },
       "account_confirm": {
         "title": "Favoriten übernehmen?",
-        "description": "Im Telekom-Konto gefunden: **{total} Sender**. Bisherige Liste: {current} Sender.\n\nGleicher Sender auf gleicher Nummer: **{same} von {total}**. Nicht zugeordnet: {unknown}. Erkannte Zählweise: `{order}`.\n\nUnterschiede:\n{changes}\n\nBei vielen unerwarteten Unterschieden schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen."
+        "description": "Im Telekom-Konto gefunden: **{total} Sender**, nicht zugeordnet: {unknown}.\n\nPrüfe jetzt die Reihenfolge: Tippe auf der Fernbedienung zwei oder drei der genannten Nummern und wähle die Zeile, die zu deinem Fernseher passt. Steht nur eine Reihenfolge fest, wird keine Auswahl angezeigt.\n\nVergleich mit deiner eigenen Favoritenliste: {same} von {known} gleich. Bei 0 von 0 liegt keine eigene Liste zum Vergleich vor.\n\nPasst keine Zeile, schließe das Fenster, dann bleibt alles wie bisher. Wenn du bestätigst, gilt die Liste für alle Boxen und wird täglich abgeglichen.",
+        "data": {
+          "order": "Welche Reihenfolge stimmt mit deinem Fernseher überein?"
+        }
       },
       "account_disconnect": {
         "title": "Telekom-Konto trennen",

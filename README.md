@@ -108,3 +108,6 @@ Optional: load the favourites from your own Telekom account. Open the integratio
 
 ## 0.8.1
 The order of the account favourites is detected by comparison with your known channel list, because the stored position can be missing, repeated or kept in the personal channel list. Failures now describe the structure of the reply (no channels or account data).
+
+## 0.8.2
+If the account does not state a clear channel order, you choose the one that matches your TV from the possible orders. The provider's standard list is no longer used for comparison.

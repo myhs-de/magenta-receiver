@@ -58,7 +58,10 @@
       },
       "account_confirm": {
         "title": "Use these favourites?",
-        "description": "Found in the Telekom account: **{total} channels**. Current list: {current} channels.\n\nSame station on the same number: **{same} of {total}**. Not identified: {unknown}. Detected numbering: `{order}`.\n\nDifferences:\n{changes}\n\nIf there are many unexpected differences, close this window and nothing changes. Submitting uses the list for all receivers and synchronises it daily."
+        "description": "Found in the Telekom account: **{total} channels**, not identified: {unknown}.\n\nNow check the order: type two or three of the numbers below on the remote and choose the line that matches your TV. If only one order is possible, no choice is shown.\n\nCompared with your own favourites list: {same} of {known} identical. 0 of 0 means there is no own list to compare with.\n\nIf no line matches, close this window and nothing changes. Submitting uses the list for all receivers and synchronises it daily.",
+        "data": {
+          "order": "Which order matches your TV?"
+        }
       },
       "account_disconnect": {
         "title": "Disconnect the Telekom account",

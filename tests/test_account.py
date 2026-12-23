@@ -137,8 +137,7 @@ async def test_login_preview_and_takeover(hass, favorites, entry, telekom, hass_
     telekom.names = ["RTL", "ZDF", "Das Erste", "NITRO"]
     result = await submit(hass, result)
     values = result["description_placeholders"]
-    assert (values["total"], values["same"], values["current"]) == ("4", "1", "3")
-    assert "2 – ZDF" in values["changes"]
+    assert (values["total"], values["same"], values["known"]) == ("4", "1", "3")
     # Nothing is stored or changed before the confirmation.
     assert DOMAIN + ".account" not in hass_storage
     assert sources(hass) == FAVORITES_LABELS
@@ -248,7 +247,29 @@ async def test_repeated_index_uses_personal_list(hass, favorites, entry, telekom
     telekom.names = ["ZDF", "RTL", "Das Erste"]
     result = await connect(hass, entry, telekom)
     values = result["description_placeholders"]
-    assert (values["same"], values["total"], values["order"]) == ("3", "3", "personal_order")
+    assert (values["same"], values["total"]) == ("3", "3")
+    assert options_of(result)[0]["value"] == "personal_order"
+
+
+def options_of(result):
+    return next(iter(result["data_schema"].schema.values())).config["options"]
+
+
+@pytest.mark.parametrize("options", [{"auto_channels": True}])
+async def test_user_chooses_order_without_own_list(hass, entry, telekom):
+    # Without a stored position, and with only the standard list for comparison.
+    telekom.index = lambda i: 0
+    telekom.names = ["ZDF", "RTL", "Das Erste"]  # delivered in reverse
+    result = await connect(hass, entry, telekom)
+    assert result["description_placeholders"]["known"] == "0"
+    choices = {row["value"]: row["label"] for row in options_of(result)}
+    assert choices["listed"] == "2 = RTL, 3 = ZDF"
+    assert choices["standard_order"] == "2 = ZDF, 3 = RTL"
+    assert next(iter(choices)) == "listed"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"order": "standard_order"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert result["type"] == "create_entry"
+    assert sources(hass) == ["1 - Das Erste HD", "2 - ZDF HD", "3 - RTL"]
 
 
 async def test_separate_items_and_text_index(hass, favorites, entry, telekom):  # noqa: F811
